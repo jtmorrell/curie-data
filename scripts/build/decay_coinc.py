@@ -329,6 +329,18 @@ def pair_uncertainty(p, scheme, t, v):
                 + ((1.0 - share) * (v.u or 0.0) / v.i) ** 2) ** 0.5
 
 
+def limited(p, *lines):
+    """A pair cannot occur more often than either of its lines. An excess
+    within twice the uncertainty of the line's intensity is the scatter of
+    the evaluated values, and the pair takes the intensity of the line; a
+    larger one stays, and marks the line as inconsistent."""
+    for t in lines:
+        if t.i < p <= t.i + 2.0 * (t.u or 0.0):
+            co_report['pairs_limited'] += 1
+            p = t.i
+    return p
+
+
 def stored_lines(con):
     """{(isotope, isomer, label): (gammas, K x-rays, annihilation)}, the
     first two as {energy: intensity}."""
@@ -349,7 +361,8 @@ def stored_lines(con):
 def state_pairs(scheme, atom, k_lines, q, i511):
     """[(e1, e2, type, intensity, uncertainty)] of one decay, one ordering
     of each pair."""
-    out = [(t.e, v.e, 'g', p, pair_uncertainty(p, scheme, t, v))
+    out = [(t.e, v.e, 'g', limited(p, t, v),
+            pair_uncertainty(p, scheme, t, v))
            for t, v, p in scheme.gamma_gamma()]
     if i511 > 0:
         out += [(t.e, 511.0, '511', p, None) for t, p in scheme.gamma_511()]

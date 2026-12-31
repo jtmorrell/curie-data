@@ -13,7 +13,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'scripts' / 'build'))
 from decay_coinc import (ISOMER_HALFLIFE_CUT_S, Scheme, Transition, k_capture,
-                         read_scheme, same_level, state_pairs)
+                         limited, read_scheme, same_level, state_pairs)
 
 G, A, B, C = (('', e) for e in (0.0, 100.0, 300.0, 700.0))
 
@@ -127,6 +127,15 @@ def test_k_capture_meets_the_stored_vacancies():
 def test_level_names(token, start, e_gamma, want):
     levels = {('', 0.0), ('', 474.059), ('', 464.83), ('X', 104.05), ('X', 282.17)}
     assert same_level(token, levels, start, e_gamma) == want
+
+
+@pytest.mark.parametrize('p, want', [
+    (60.0, 60.0),     # below both lines
+    (76.0, 70.0),     # above the second by less than twice its uncertainty
+    (90.0, 90.0)])    # a contradiction is kept
+def test_pair_above_its_line(p, want):
+    assert limited(p, Transition(361.2, 97.0, B, A, u=1.0),
+                   Transition(67.07, 70.0, A, G, u=7.0)) == want
 
 
 def test_pairs_of_a_read_scheme():
