@@ -12,7 +12,7 @@ from pathlib import Path
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'scripts' / 'build'))
-from decay import first_listing, positron_endpoint, times_placed
+from decay import positron_endpoint, positron_mean
 from decay_coinc import (ISOMER_HALFLIFE_CUT_S, Scheme, Transition, k_capture,
                          limited, read_scheme, same_level, state_pairs)
 
@@ -211,33 +211,48 @@ def test_missing_end_level():
 
 def test_gamma_ray_listed_at_two_places():
     """300 keV fits two places and has its whole intensity, 20, at both: it
-    is shared, and its pairs add up to one line. A line of the list of
-    separate gamma rays keeps the intensity of each place."""
+    is shared, and its pairs add up to one line. The parts of a divided line
+    stay as they are."""
     rows = [_row(300, 20, 500, 200), _row(300, 20, 300, 0),
             _row(200, 60, 200, 0)]
     s = read_scheme(rows, [], [], None)
     assert sorted((t.e, t.i) for t in s.t) == [(200.0, 60.0), (300.0, 10.0),
                                                (300.0, 10.0)]
     assert gg(s) == {(300.0, 200.0): pytest.approx(10.0)}
-    rows[1]['intensity'] = '19'           # intensities of their own
+    assert gg(read_scheme(rows, [], [], None, flags=[(300.0, '@')])) == {
+        (300.0, 200.0): pytest.approx(20.0)}
+    # listings that differ slightly take the energy that is stored
+    rows[1].update(energy='300.1', intensity='22')
+    assert gg(read_scheme(rows, [], [], None,
+                          flags=[(300.0, '&'), (300.1, '&')])) == {
+        (300.0, 200.0): pytest.approx(10.5)}
     assert gg(read_scheme(rows, [], [], None)) == {
         (300.0, 200.0): pytest.approx(20.0)}
-    lines = [(562.4, 35.0), (562.4, 35.0), (300.0, 20.0), (300.0, 20.0)]
-    assert times_placed('194IR', lines) == {(300.0, 20.0): 2}
-    n = times_placed('60CO', lines)
-    assert [first_listing(n, *x) for x in lines] == [True, False, True, False]
+
+
+def test_mean_positron_energy():
+    # 18F, 22Na and 68Ga in LiveChart
+    for end, z, mean in ((633.4, 8, 249.8), (546.6, 10, 216.0),
+                         (1890.0, 30, 836.0)):
+        assert positron_mean(end, z) == pytest.approx(mean, rel=0.01)
 
 
 def test_positron_endpoint():
     # 22Na: capture energy 1567.8 keV
-    assert positron_endpoint(215.6, 1567.8, 1568.0) == pytest.approx(545.8)
+    assert positron_endpoint(215.6, 1567.8, 1568.0, 10) == \
+        pytest.approx(545.8)
     # 84Rb: the field holds the end point itself, or an energy too low
-    assert positron_endpoint(758.5, 1657.8, 2680.4) == pytest.approx(1658.4)
-    assert positron_endpoint(340.5, 781.5, 1798.785) == pytest.approx(776.785)
+    assert positron_endpoint(758.5, 1657.8, 2680.4, 36) == \
+        pytest.approx(1658.4)
+    assert positron_endpoint(340.5, 781.5, 1798.785, 36) == \
+        pytest.approx(776.785)
+    # 32Cl: too low by 20%
+    assert positron_endpoint(2143.9, 4750.0, 5680.3, 16) == \
+        pytest.approx(4658.3)
     # a mean energy that fits neither, or none, leaves the listed one
-    assert positron_endpoint(147.0, 1104.0, 1101.5) == pytest.approx(82.0)
-    assert positron_endpoint(None, 1104.0, 3000.0) == pytest.approx(82.0)
-    assert positron_endpoint(100.0, None, None) is None
+    assert positron_endpoint(147.0, 1104.0, 1101.5, 36) == pytest.approx(82.0)
+    assert positron_endpoint(None, 1104.0, 3000.0, 36) == pytest.approx(82.0)
+    assert positron_endpoint(100.0, None, None, 36) is None
 
 
 if __name__ == '__main__':

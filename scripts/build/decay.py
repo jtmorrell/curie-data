@@ -16,6 +16,10 @@ daughter nuclide has admitted isomers, the mode is split by the observed
 level flow of the parent state's own dataset — direct particle feeding of
 the isomer level plus gamma flow into it weighted by (1 + conversion
 coefficient) — so 99MO carries B:99TCg + Bm1:99TCm1 exactly as measured.
+An isomer without a branching ratio in LiveChart takes the measured branches
+of NUBASE2020, or 100% isomeric transition where no other mode is known or
+possible. An isomeric transition for which LiveChart lists no path to a lower
+isomer is split by the adopted gamma rays of ENSDF.
 Daughters missing from the row universe get a minimal chart row from
 NUBASE2020 (the previous generation's orphan class, fixed by closure).
 
@@ -37,9 +41,12 @@ import tomllib
 from collections import Counter
 from pathlib import Path
 
+import numpy as np
+
 sys.path.insert(0, str(Path(__file__).parent))
 from common import ARCHIVE_ROOT, BUILD_DIR, ELEMENTS, write_version
 from isomeric import isomer_shares, load_adopted, only_isomeric
+from repeated import gamma_listings, load_flags, surplus_electrons
 
 LC = ARCHIVE_ROOT / 'livechart'
 NUBASE = ARCHIVE_ROOT / 'ame2020' / 'nubase_4.mas20.txt'
@@ -47,6 +54,9 @@ V1_DIR = Path(os.environ.get('CURIE_V1_DIR', Path.home() / '.local/share/curie')
 ISOMER_FLOOR_S = 1e-7          # 100 ns (NUBASE's own convention)
 AMU_KEV = 931494.10242         # keV per u
 TWO_ME_KEV = 1022.0
+# largest relative difference between the listed mean energy of a positron
+# branch and that of a calculated spectrum: 97% of the branches are within it
+MEAN_FIT = 0.06
 # The stamp this build writes to _version.generation. It runs ahead of the
 # other libraries' generation when decay.db alone is re-published under a
 # release tag of its own, whose name is this stamp.
@@ -88,7 +98,7 @@ _NUBASE_UNITS = {'ys': 1e-24, 'zs': 1e-21, 'as': 1e-18, 'fs': 1e-15,
 
 
 def load_nubase():
-    """{(A, Z, i): {'hl_sec', 'stable', 'me_kev', 'exc_kev', 'modes'}} —
+    """{(A, Z, i): {'hl_sec', 'stable', 'me_kev', 'exc_kev', 'jp', 'modes'}} —
     i = 0 for the ground state, 1, 2, ... for the NUBASE isomer letters."""
     out = {}
     for line in open(NUBASE, encoding='utf-8', errors='replace'):
@@ -121,7 +131,8 @@ def load_nubase():
             except ValueError:
                 hl = None
         out[(a, z, i)] = {'hl_sec': hl, 'stable': stable, 'me_kev': me,
-                          'exc_kev': exc, 'modes': nubase_modes(line[119:])}
+                          'exc_kev': exc, 'jp': line[88:102].strip(' *'),
+                          'modes': nubase_modes(line[119:])}
     return out
 
 
@@ -144,18 +155,39 @@ def nubase_modes(s):
     return out
 
 
-def modes_without_data(nubase, a, z, state, half_life, named, levels):
-    """Decay modes of an isomer for which LiveChart gives no branch: those
-    measured according to NUBASE, or an isomeric transition where nothing
-    else can happen, or none. `named` are the modes LiveChart names."""
+def same_half_life(hl, operator, other):
+    """True if the half-life `other` agrees with `hl`, which can be a limit
+    according to `operator`, or if one of them is unknown."""
+    if not hl or not other:
+        return True
+    if operator in ('GT', 'GE'):
+        return other >= hl
+    if operator in ('LT', 'LE'):
+        return other <= hl
+    return hl_close(hl, other, 5.0)
+
+
+def modes_without_data(nubase, a, z, state, half_life, named, levels,
+                       operator=''):
+    """Decay modes of an isomer for which LiveChart gives no branching ratio.
+    `named` holds the modes that LiveChart names. The result is the first of:
+    - the measured branches of NUBASE, if they add up to at least 50%;
+    - 100% isomeric transition, if only_isomeric() is true;
+    - an empty list.
+    An energy above an unknown band head was itself estimated from NUBASE, so
+    the energy alone does not identify the entry there: without half-lives to
+    compare, the spins must agree."""
     e_kev, near = state[1] * 1000.0, []
     for i in range(1, 7):
         nb = nubase.get((a, z, i))
-        if nb and nb['exc_kev'] is not None \
-                and abs(nb['exc_kev'] - e_kev) < max(5.0, 0.02 * e_kev) \
-                and (not half_life or not nb['hl_sec']
-                     or hl_close(half_life, nb['hl_sec'], 5.0)):
-            near.append((abs(nb['exc_kev'] - e_kev), i, nb['modes']))
+        if not nb or nb['exc_kev'] is None \
+                or abs(nb['exc_kev'] - e_kev) >= max(5.0, 0.02 * e_kev) \
+                or not same_half_life(half_life, operator, nb['hl_sec']):
+            continue
+        if state[3] and not (half_life and nb['hl_sec']) \
+                and _jp_norm(nb['jp']) != _jp_norm(state[4]):
+            continue
+        near.append((abs(nb['exc_kev'] - e_kev), i, nb['modes']))
     listed = min(near)[2] if near else []
     known = [(m, p) for m, p in listed if p and m in MODE_MAP]
     if sum(p for m, p in known if not MODE_MAP[m].get('subset_of')) >= 50.0:
@@ -196,43 +228,33 @@ def read_levels(a, symbol):
         return out
 
 
-with open(Path(__file__).parent / 'separate_gammas.txt') as _f:
-    SEPARATE_GAMMAS = {(iso, float(e)) for iso, e in
-                       (ln.split() for ln in _f if not ln.startswith('#'))}
+def positron_mean(end, z):
+    """Mean kinetic energy [keV] of an allowed positron spectrum with the end
+    point `end` [keV]; `z` is the atomic number of the daughter. The Fermi
+    function is the approximation of Bethe and Bacher."""
+    x = (np.arange(400) + 0.5) / 400.0
+    w = 1.0 + x * end / (TWO_ME_KEV / 2.0)
+    p, a = np.sqrt(w * w - 1.0), z / 137.036
+    y = 2.0 * np.pi * a * w / p
+    n = p * w * (1.0 - x) ** 2 * y / np.expm1(y) \
+        * (w * w * (1.0 + 4.0 * a * a) - 1.0) ** (math.sqrt(1.0 - a * a) - 1.0)
+    return float(end * (n * x).sum() / n.sum())
 
 
-def times_placed(base, lines):
-    """{(energy, intensity): n} of the gamma rays among `lines` that stand n
-    times in one decay with one intensity. The source lists a gamma ray that
-    fits two places of the level scheme at both, each with the intensity of
-    the whole line, except those in SEPARATE_GAMMAS."""
-    n = Counter((e, i) for e, i in lines if e is not None and i
-                and (base, e) not in SEPARATE_GAMMAS)
-    return {k: v for k, v in n.items() if v > 1}
-
-
-def first_listing(repeated, e, i):
-    """False for the second and later listings of a gamma ray in
-    `repeated`, the result of times_placed, which this changes."""
-    n = repeated.get((e, i))
-    if n is None:
-        return True
-    repeated[(e, i)] = 0
-    if n == 0:
-        report['repeated_gammas'] = report.get('repeated_gammas', 0) + 1
-    return n > 0
-
-
-def positron_endpoint(mean, e_ec, q):
-    """End point of a positron branch [keV] from its electron-capture energy
-    `e_ec` less twice the electron mass. For some branches the source gives
-    the end point itself in that field, or an energy far off. It shows in the
-    mean energy, which is 0.3 to 0.6 of the end point: then the one from `q`,
-    the decay energy to the level, is taken if it fits."""
+def positron_endpoint(mean, e_ec, q, z):
+    """End point of a positron branch [keV] to a daughter of atomic number
+    `z`: its electron-capture energy `e_ec` less twice the electron mass. For
+    some branches the source gives the end point itself as `e_ec`, or a value
+    that contradicts the mean energy. If the mean energy for that end point
+    is off by more than MEAN_FIT, and the one for the decay energy to the
+    level, `q`, is not, the end point is calculated from `q`."""
     def fits(end):
-        return end is not None and end > 0 and 0.3 < mean / end < 0.6
+        return end is not None and end > 0 \
+            and abs(mean / positron_mean(end, z) - 1.0) <= MEAN_FIT
     end = e_ec - TWO_ME_KEV if e_ec is not None else None
     if mean and q is not None and not fits(end) and fits(q - TWO_ME_KEV):
+        if end is not None:
+            report.setdefault('endpoints_replaced', []).append((z, end, q))
         return round(q - TWO_ME_KEV, 3)
     return end
 
@@ -243,6 +265,15 @@ def rad_rows(a, symbol, fname):
         return []
     with open(path) as f:
         return list(csv.DictReader(f))
+
+
+def is_placed(row):
+    return bool((row.get('start_level_energy') or '').strip()
+                or (row.get('end_level_energy') or '').strip())
+
+
+def line_of(row):
+    return tuple(fnum(row.get(c)) for c in ('energy', 'intensity', 'unc_i'))
 
 
 def level_token(s):
@@ -302,13 +333,16 @@ _MODE_FILE = {'B-': ('decay_rads_bm.csv', ('intensity_beta',)),
               'IT': (None, ())}
 
 
-def isomer_feeding(a, symbol, states, target, lc_mode, daughter_states):
+def isomer_feeding(a, symbol, states, target, lc_mode, daughter_states,
+                   flags=()):
     """Percent of `target`-state decays through `lc_mode` that populate
     each daughter isomer state: direct particle feeding plus gamma flow
     into the level weighted by (1 + conversion coefficient). Rows resolve
     to their parent state through match_state. Daughter states are
     (key, raw offset [keV], band letters) — a state in an unanchored band
-    is fed by rows whose level token names the same band."""
+    is fed by rows whose level token names the same band. A gamma ray that
+    is listed at several places (`flags`, see gamma_listings) shares its
+    intensity between them."""
     feed = {key: 0.0 for key, _, _ in daughter_states}
 
     def matched_keys(off, band):
@@ -330,11 +364,11 @@ def isomer_feeding(a, symbol, states, target, lc_mode, daughter_states):
                 continue
             amount = sum(fnum(r.get(c)) or 0.0 for c in cols)
             credit(r.get('daughter_level_energy'), amount)
-    for r in rad_rows(a, symbol, 'decay_rads_g.csv'):
-        if match_state(r, states) is not target \
-                or r.get('decay', '').strip() != lc_mode:
-            continue
-        i = fnum(r.get('intensity'))
+    rows = [r for r in rad_rows(a, symbol, 'decay_rads_g.csv')
+            if match_state(r, states) is target
+            and r.get('decay', '').strip() == lc_mode and is_placed(r)]
+    for r, x in zip(rows, gamma_listings(map(line_of, rows), flags)):
+        i = None if x.i is None else x.i / x.places
         end, _ = level_token(r.get('end_level_energy'))
         if i is None or end is None:
             continue                       # unplaced (x-ray append) or blank
@@ -544,12 +578,13 @@ def states_of(gs_row, iso):
 
 
 def build_triples(a, z, symbol, states, target, modes, isomers_of,
-                  adopted=()):
+                  adopted=(), flags=()):
     """decay_mode string for one state; returns (string, closure_needs).
     `target` is the parent state's entry in `states`; isomers_of values
-    are (rank, E_res, raw, band) per state. `adopted` holds the levels of the
-    nuclide in ENSDF, which give the ends of an isomeric transition for which
-    LiveChart lists no path to an isomer."""
+    are (rank, E_res, raw, band) per state. `adopted` holds the ENSDF
+    levels of the nuclide. They show where an isomeric transition ends if
+    LiveChart lists no path to an isomer. `flags` holds the marks of its
+    gamma rays, see gamma_listings."""
     p_eres = target[1] * 1000.0
     # net subset percentages from their parent mode. An IT entry on a
     # GROUND state is a bookkeeping artifact of historically swapped
@@ -618,7 +653,7 @@ def build_triples(a, z, symbol, states, target, modes, isomers_of,
         if quads:
             feed = isomer_feeding(a, symbol, states, target, mode,
                                   [(rank, raw, band)
-                                   for rank, _, raw, band in quads])
+                                   for rank, _, raw, band in quads], flags)
             if mode == 'IT' and not sum(feed.values()):
                 got = isomer_shares(adopted, target, states)
                 feed = {rank: got.get(f'm{rank}', 0.0) * frac * 100.0
@@ -734,6 +769,7 @@ def build_radiation(con, identities, iso_rows, norms, pace_g):
     for a, z, symbol, r in identities:
         base = f'{a}{symbol.upper()}'
         states = states_of(r, iso_rows[(a, z)])
+        flags = load_flags().get(base, ())
 
         def find_state(row):
             st = match_state(row, states)
@@ -794,9 +830,9 @@ def build_radiation(con, identities, iso_rows, norms, pace_g):
                 continue
             mult, rel, gl = rec
             n_ins = 0
-            left = times_placed(base, [(x[0], x[2]) for x in gl])
-            for e_g, _, ri, dri in gl:
-                if not first_listing(left, e_g, ri):
+            for e_g, ri, dri, _, first in gamma_listings(
+                    [(e, i, u) for e, _, i, u in gl], flags):
+                if not first:
                     continue
                 if not _accept_intensity(ri * mult, 'gammas', base, e_g):
                     continue
@@ -807,19 +843,18 @@ def build_radiation(con, identities, iso_rows, norms, pace_g):
             report.setdefault('blank_dataset_recovered', []).append(
                 (base, st[0], lab, n_ins))
 
-        lines = {}
-        for row in g_file:
-            if row.get('start_level_energy', '').strip() \
-                    or row.get('end_level_energy', '').strip():
-                lines.setdefault(
-                    (match_state(row, states), row.get('decay', '').strip()),
-                    []).append((fnum(row.get('energy')),
-                                fnum(row.get('intensity'))))
-        repeated = {k: times_placed(base, v) for k, v in lines.items()}
+        decays = {}                       # placed rows of (state, decay)
+        for row in filter(is_placed, g_file):
+            decays.setdefault((match_state(row, states),
+                               row.get('decay', '').strip()), []).append(row)
+        listed = {k: [line_of(row) for row in rows]
+                  for k, rows in decays.items()}
+        listings = {k: gamma_listings(v, flags) for k, v in listed.items()}
+        line = {id(row): x for k, rows in decays.items()
+                for row, x in zip(rows, listings[k])}
 
         for row in g_file:
-            placed = (row.get('start_level_energy', '').strip()
-                      or row.get('end_level_energy', '').strip())
+            placed = is_placed(row)
             e_g = fnum(row.get('energy'))
             i = fnum(row.get('intensity'))
             if not placed and e_g is not None and abs(e_g - 511.0) < 0.5:
@@ -849,12 +884,13 @@ def build_radiation(con, identities, iso_rows, norms, pace_g):
                 continue
             if not _accept_intensity(i, 'gammas', base, e_g):
                 continue
-            if not first_listing(
-                    repeated[(st, row.get('decay', '').strip())], e_g, i):
+            x = line[id(row)]
+            if not x.first:
+                report['repeated_gammas'] = \
+                    report.get('repeated_gammas', 0) + 1
                 continue
             lab = _rad_label(row.get('decay', '').strip())
-            g_rows.append(_gamma_row(base, st, e_g, i,
-                                     fnum(row.get('unc_i')), '', lab, norms))
+            g_rows.append(_gamma_row(base, st, x.e, x.i, x.u, '', lab, norms))
 
         # x-rays: exclusively from the x file; KB duplicates KpB1 and the
         # L-subshell lines duplicate the aggregate L row where it exists
@@ -907,6 +943,12 @@ def build_radiation(con, identities, iso_rows, norms, pace_g):
                 continue
             if not _accept_intensity(i, 'gammas', base, e_g):
                 continue
+            # ENSDF has some lines twice, with a level and without
+            if line_of(row) in listed.get(
+                    (st, row.get('decay', '').strip()), ()):
+                report['unplaced_copies'] = \
+                    report.get('unplaced_copies', 0) + 1
+                continue
             report['unplaced_gammas_kept'] = \
                 report.get('unplaced_gammas_kept', 0) + 1
             lab = _rad_label(row.get('decay', '').strip())
@@ -928,6 +970,12 @@ def build_radiation(con, identities, iso_rows, norms, pace_g):
             lab = _rad_label(dmode)
             au_shells = {r.get('shell', '').strip() for r in rows
                          if r.get('type', '').strip() == 'AU'}
+            ce = [r for r in rows if r.get('type', '').strip() == 'CE']
+            merged = surplus_electrons(
+                [(r.get('shell', '').strip(), *line_of(r)[:2]) for r in ce],
+                [x[0] for x in listed.get((st, dmode), ())],
+                listings.get((st, dmode), ()))
+            merged = {id(ce[k]): i for k, i in merged.items()}
             for row in rows:
                 typ = row.get('type', '').strip()
                 sh = row.get('shell', '').strip()
@@ -941,7 +989,11 @@ def build_radiation(con, identities, iso_rows, norms, pace_g):
                     note = f'Auger {sh[0]}'
                 else:
                     raise SystemExit(f'{base}: unmapped electron type {typ!r}')
-                i = fnum(row.get('intensity'))
+                i = merged.get(id(row), fnum(row.get('intensity')))
+                if i is None and id(row) in merged:
+                    report['repeated_electrons'] = \
+                        report.get('repeated_electrons', 0) + 1
+                    continue
                 if not _accept_intensity(i, 'electrons', base,
                                          fnum(row.get('energy'))):
                     continue
@@ -996,7 +1048,7 @@ def build_radiation(con, identities, iso_rows, norms, pace_g):
             endpoint = positron_endpoint(
                 fnum(row.get('mean_energy')), fnum(row.get('energy_ec')),
                 None if q is None or level[0] is None or level[1]
-                else q + st[1] * 1000.0 - level[0])
+                else q + st[1] * 1000.0 - level[0], int(row['d_z']))
             bp_rows.append((base, st[1], st[0], fnum(row.get('mean_energy')),
                             i, fnum(row.get('unc_ib')), endpoint, lab))
             tot, var = bp_tot.get((st, lab), (0.0, 0.0))
@@ -1233,7 +1285,8 @@ def main():
                  for i in (1, 2, 3) if r[f'decay_{i}'].strip()]
         states = states_of(r, iso_rows[(a, z)])
         dm, needs = (None, []) if stable else build_triples(
-            a, z, symbol, states, states[0], modes, isomers_of)
+            a, z, symbol, states, states[0], modes, isomers_of,
+            flags=load_flags().get(base, ()))
         all_needs.update(needs)
         abund_g, unc_a_g = fnum(r['abundance']), fnum(r['unc_a'])
         if abund_g is not None and unc_a_g is None:
@@ -1277,12 +1330,15 @@ def main():
             if hl_i is None:
                 report['no_half_life'].append(f'{base}m{rank}')
             modes, levels = l['modes'], adopted.get(base, [])
-            if len(modes) != 1 and not any(p for _, p in modes):
+            # a single mode without a percentage stands for 100%
+            if not any(p for _, p in modes) \
+                    and [p for _, p in modes] != [None]:
                 modes = modes_without_data(
                     nubase, a, z, states[1 + i], hl_i,
-                    [m for m, _ in modes], levels)
+                    [m for m, _ in modes], levels, l['operator_hl'])
             dm_i, needs_i = build_triples(
-                a, z, symbol, states, states[1 + i], modes, isomers_of, levels)
+                a, z, symbol, states, states[1 + i], modes, isomers_of, levels,
+                load_flags().get(base, ()))
             all_needs.update(needs_i)
             rows.append((base, f'{base}m{rank}', e_kev / 1000.0, f'm{rank}',
                          l['jp'], a, z, a - z, symbol, 0, hl_i,
@@ -1346,9 +1402,10 @@ def main():
                 'modes_open', 'isomer_path_from_ensdf', 'isomer_path_open'):
         if report.get(key):
             print(f'  {key}: {len(report[key])} — {report[key][:8]}')
-    print(f'  isomers without a branch in LiveChart: '
-          f'{report.get("modes_from_nubase", 0)} with that of NUBASE, '
-          f'{report.get("modes_isomeric", 0)} by isomeric transition only')
+    print(f'  isomers without a branching ratio in LiveChart: '
+          f'{report.get("modes_from_nubase", 0)} take the NUBASE branches, '
+          f'{report.get("modes_isomeric", 0)} are set to 100% isomeric '
+          f'transition')
     if report['energy_estimated']:
         print(f'  band/unknown level energies estimated from NUBASE: '
               f'{len(report["energy_estimated"])}; no estimate available '
@@ -1389,6 +1446,12 @@ def main():
               f'verbatim): {report["unmapped_rad_decay"]}')
     print(f'  repeated listings of one gamma ray left out: '
           f'{report.get("repeated_gammas", 0)}')
+    print(f'  copies without a level left out: '
+          f'{report.get("unplaced_copies", 0)}; conversion electrons of '
+          f'repeated gamma rays left out: '
+          f'{report.get("repeated_electrons", 0)}')
+    print(f'  positron end points calculated from the decay energy: '
+          f'{len(report.get("endpoints_replaced", []))}')
     print(f'  unplaced gammas kept: {report.get("unplaced_gammas_kept", 0)}; '
           f'511 keV rows synthesized (no file row): '
           f'{report.get("annihil_synthesized", 0)}')

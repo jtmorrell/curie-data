@@ -3175,6 +3175,14 @@ size = 2
 fetched = "2026-07-16"
 
 [[file]]
+source = "ensdf"
+name = "ensdf_260805.zip"
+url = "https://www.nndc.bnl.gov/ensdfarchivals/distributions/dist26/ensdf_260805.zip"
+sha256 = "cf9ebf9d8d4064df38041e9f04b414c20476d4b2510bc6695595a9df5c72d95b"
+size = 42463827
+fetched = "2026-12-30"
+
+[[file]]
 source = "ame2020"
 name = "nubase_4.mas20.txt"
 url = "https://www-nds.iaea.org/amdc/ame2020/nubase_4.mas20.txt"

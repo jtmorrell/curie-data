@@ -10,7 +10,8 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'scripts' / 'build'))
 from decay import level_token, modes_without_data, nubase_modes
-from isomeric import isomer_shares, only_isomeric, read_adopted
+from isomeric import (isomer_shares, level_of, level_tolerance, only_isomeric,
+                      read_adopted)
 
 
 def rec(kind, energy='', ri='', cc='', ti='', cont=' ', text=''):
@@ -54,6 +55,17 @@ def test_first_isomer_reached(levels):
     assert isomer_shares(levels, STATES[2], STATES) == {}
 
 
+def test_level_found_within_its_uncertainty(levels):
+    assert [level_tolerance(*x) for x in (
+        ('500', '7'), ('500', '3'), ('500.12', '9'), ('500.1', '20'),
+        ('500', 'SY'), ('500+X', '3'), ('5.0E2', '3'))] == \
+        [5.0, 3.0, 1.0, 2.0, 1.0, 3.0, 1.0]
+    state = ('m2', 0.503, 503.0, '', '')
+    assert level_of(levels, state) is None
+    levels[-1]['tol'] = 5.0
+    assert level_of(levels, state) is levels[-1]
+
+
 def test_no_intensities_share_equally(levels):
     levels[-1]['g'] = [(e, 0.0, None) for e, _, _ in levels[-1]['g']]
     assert isomer_shares(levels, STATES[2], STATES) == {
@@ -82,7 +94,7 @@ def test_nubase_modes():
 
 
 def test_order_of_the_sources(levels):
-    nb = {'exc_kev': 100.0, 'hl_sec': 60.0,
+    nb = {'exc_kev': 100.0, 'hl_sec': 60.0, 'jp': '',
           'modes': [('IT', 86.0), ('B-', 14.0)]}
     args = 99, 40, STATES[1]
     assert modes_without_data({(99, 40, 1): nb}, *args, 60.0, [], levels) \
@@ -90,5 +102,28 @@ def test_order_of_the_sources(levels):
     # another half-life: another state
     assert modes_without_data({(99, 40, 1): nb}, *args, 1e-6, [], levels) \
         == [('IT', 100.0)]
+    # unless it is a limit that agrees
+    for hl, operator, same in ((1.0, 'GT', True), (100.0, 'GT', False),
+                               (900.0, 'LT', True), (1.0, 'LT', False)):
+        assert (len(modes_without_data({(99, 40, 1): nb}, *args, hl, [],
+                                       levels, operator)) == 2) is same
     nb['modes'] = [('IT', None), ('B-', None)]
     assert modes_without_data({(99, 40, 1): nb}, *args, 60.0, [], levels) == []
+
+
+def test_estimated_energy_does_not_identify_a_state():
+    """The energy of a level at 0+X was itself taken from NUBASE."""
+    nb = {'exc_kev': 100.0, 'jp': '(3+)', 'modes': [('A', 100.0)]}
+
+    def modes(spin, half_life, nubase_half_life):
+        nb['hl_sec'] = nubase_half_life
+        return modes_without_data({(99, 40, 1): nb}, 99, 40,
+                                  ('m1', 0.1, 0.0, 'X', spin), half_life,
+                                  [], [])
+    assert modes('(7+)', None, None) == []
+    assert modes('3+', None, None) == [('A', 100.0)]
+    assert modes('(7+)', 60.0, 60.0) == [('A', 100.0)]
+
+
+if __name__ == '__main__':
+    sys.exit(pytest.main([__file__, '-q']))

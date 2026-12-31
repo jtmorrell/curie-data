@@ -1,9 +1,8 @@
-"""Isomeric transitions of excited states from the adopted levels and gamma
-rays of ENSDF, for the states whose own LiveChart data do not tell where they
-end.
+"""Find where the isomeric transitions of an excited state end, if LiveChart
+does not show it.
 
-The gamma rays that ENSDF adopts for the state, and for the levels below it,
-give the share that reaches each lower isomer or the ground state first.
+The adopted gamma rays of ENSDF, for the state and the levels below it, give
+the share of decays that reaches each lower isomer or the ground state first.
 """
 import re
 import zipfile
@@ -11,7 +10,10 @@ import zipfile
 from common import ARCHIVE_ROOT
 
 ENSDF = ARCHIVE_ROOT / 'ensdf' / 'ensdf_260805.zip'
+# energy difference allowed for one level: LEVEL_KEV, or the uncertainty that
+# ENSDF lists for it up to LEVEL_MAX_KEV
 LEVEL_KEV = 1.0
+LEVEL_MAX_KEV = 5.0
 # an end level found from the gamma energy, which lacks the recoil energy and
 # can be uncertain by some keV
 END_KEV = 3.0
@@ -24,9 +26,21 @@ def number(s):
     return float(s) if re.fullmatch(r'\d*\.?\d+(E[+-]?\d+)?|\d+\.', s) else None
 
 
+def level_tolerance(energy, digits):
+    """Tolerance [keV] for a level energy such as '18.56' with the uncertainty
+    `digits` in its last places."""
+    unc = number(digits)
+    if unc is None or 'E' in energy:
+        return LEVEL_KEV
+    unc *= 10.0 ** -len(re.search(r'\.?(\d*)[^\d]*$', energy).group(1)
+                        if '.' in energy else '')
+    return max(LEVEL_KEV, min(unc, LEVEL_MAX_KEV))
+
+
 def read_adopted(lines, level_token):
     """{nuclide: levels} from the lines of an ENSDF file. A level is a dict
-    of its energy token `e` (offset [keV], band letters), its gamma rays `g`
+    of its energy token `e` (offset [keV], band letters), the tolerance `tol`
+    [keV] for finding it, its gamma rays `g`
     as (energy, weight, end token) and the decay modes `modes` named for it.
     The weight is the transition intensity, or the photon intensity times
     1 + the conversion coefficient."""
@@ -42,7 +56,9 @@ def read_adopted(lines, level_token):
         elif levels is None:
             continue
         elif ln[5:9] == '  L ':
-            levels.append({'e': level_token(ln[9:19]), 'g': [], 'modes': {}})
+            levels.append({'e': level_token(ln[9:19]),
+                           'tol': level_tolerance(ln[9:19].strip(), ln[19:21]),
+                           'g': [], 'modes': {}})
         elif ln[5:9] == '  G ' and levels:
             ri, cc, ti = (number(ln[a:b]) for a, b in
                           ((21, 29), (55, 62), (64, 74)))
@@ -70,18 +86,20 @@ def load_adopted(level_token):
         return read_adopted(lines, level_token)
 
 
-def nearest(levels, e, tol):
+def nearest(levels, e, tol=0.0):
+    """The level closest to the energy token `e`, within `tol` or the
+    tolerance of the level."""
     near = [x for x in levels if x['e'][0] is not None and x['e'][1] == e[1]
-            and abs(x['e'][0] - e[0]) < tol]
+            and abs(x['e'][0] - e[0]) < (tol or x['tol'])]
     return min(near, key=lambda x: abs(x['e'][0] - e[0])) if near else None
 
 
 def shares(levels, state, lower):
-    """{name: share} of the decays of the level `state` that reach each of
-    the states `lower`, (name, energy token), first; the key None holds the
-    share that ends at a level without gamma rays."""
+    """{name: share} of the decays of the level `state`, by the state they
+    reach first. `lower` lists the possible states as (name, energy token).
+    The key None holds the share that ends at a level without gamma rays."""
     goal = {id(x): name for name, x in
-            ((name, nearest(levels, e, LEVEL_KEV)) for name, e in lower) if x}
+            ((name, nearest(levels, e)) for name, e in lower) if x}
     known = {}
 
     def walk(lv):
@@ -111,9 +129,8 @@ def shares(levels, state, lower):
 
 def level_of(levels, state):
     """The adopted level of `state`, (name, E_level, offset, band, ...)."""
-    ground = nearest(levels, (0.0, ''), LEVEL_KEV)
-    return nearest([x for x in levels if x is not ground], state[2:4],
-                   LEVEL_KEV)
+    ground = nearest(levels, (0.0, ''))
+    return nearest([x for x in levels if x is not ground], state[2:4])
 
 
 def isomer_shares(levels, target, states):
@@ -130,9 +147,13 @@ def isomer_shares(levels, target, states):
 
 
 def only_isomeric(levels, target, half_life, named):
-    """True if a state without decay data decays by isomeric transition: it
-    lives too short for beta decay and no other mode is among those `named`,
-    or it emits gamma rays and no mode but this is named at all."""
+    """True if a state without decay data decays only by isomeric transition.
+    The modes considered are those in `named` and those of the ENSDF level.
+    One of two conditions must hold:
+    - the half-life is below SHORT_S, too short for beta decay, and only beta
+      decay, electron capture or isomeric transition is named;
+    - the state emits gamma rays, and no mode except isomeric transition is
+      named."""
     lv = level_of(levels, target)
     others = (set(named) | set(lv['modes'] if lv else ())) - {'IT'}
     if half_life and half_life < SHORT_S:

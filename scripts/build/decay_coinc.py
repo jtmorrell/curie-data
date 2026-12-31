@@ -62,9 +62,10 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
 from common import BUILD_DIR
-from decay import (_rad_label, fnum, level_token, load_nubase, match_state,
-                   rad_rows, read_levels, state_universe, states_of,
-                   times_placed)
+from decay import (_rad_label, fnum, is_placed, level_token, line_of,
+                   load_nubase, match_state, rad_rows, read_levels, state_universe,
+                   states_of)
+from repeated import gamma_listings, load_flags
 
 THRESHOLD_PCT = 1e-4
 # A level slower than ~1 us breaks the prompt coincidence. The 1 us value is a
@@ -326,14 +327,17 @@ def missing_end(e, a, pace):
 
 
 def read_scheme(g_rows, e_rows, bp_rows, b_k, daughter_levels=(), pace=(),
-                base=''):
+                flags=()):
     """The Scheme of one (state, decay) from its LiveChart rows, completed
     from the level list of the daughter (half-lives) and the paceENSDF rows
-    of the decay (end levels). The intensity of a gamma ray of `base` listed
-    at several places is shared equally between them."""
-    ts, half_lives, seen, blank = [], {}, set(), {}
+    of the decay (end levels). The intensity of a gamma ray listed at several
+    places (`flags`, see gamma_listings) is shared equally between them."""
+    ts, half_lives, seen, blank, shared = [], {}, set(), {}, {}
     starts = {level_key(r.get('start_level_energy')) for r in g_rows} - {None}
     starts.add(('', 0.0))
+    placed = [r for r in g_rows if is_placed(r)]
+    listings = dict(zip(map(id, placed),
+                        gamma_listings(map(line_of, placed), flags)))
     for r in g_rows:
         a = level_key(r.get('start_level_energy'))
         e = fnum(r.get('energy'))
@@ -357,12 +361,13 @@ def read_scheme(g_rows, e_rows, bp_rows, b_k, daughter_levels=(), pace=(),
             blank.setdefault(a, set()).add(b)
             continue
         seen.add((e, a, b))
-        ts.append(Transition(e, i, a, b,
-                             fnum(r.get('conversion_coeff')) or 0.0,
-                             u=fnum(r.get('unc_i'))))
-    places = times_placed(base, [(t.e, t.i) for t in ts])
+        x = listings[id(r)]
+        ts.append(Transition(x.e, x.i, a, b,
+                             fnum(r.get('conversion_coeff')) or 0.0, u=x.u))
+        if x.places > 1:
+            shared.setdefault((x.e, x.i), []).append(ts[-1])
     for t in ts:
-        n = places.get((t.e, t.i), 1)
+        n = len(shared.get((t.e, t.i), [t]))
         t.i, t.u = t.i / n, None if t.u is None else t.u / n
     for lv, hl in half_lives.items():
         if hl is None:
@@ -522,7 +527,7 @@ def main():
                     g = pace
                     co_report['levels_from_pace'] += 1
             scheme = read_scheme(g, e, bp, atom and atom[1], daughter, pace,
-                                 base)
+                                 load_flags().get(base, ()))
             if not scheme.t:
                 continue
             co_report['schemes'] += 1

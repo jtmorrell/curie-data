@@ -12,7 +12,7 @@ downloads), the current data generation's databases are:
 
 | File | Library | Size |
 |---|---|---|
-| [`decay.db`](https://github.com/jtmorrell/curie-data/releases/download/v2.2/decay.db) | Decay data: half-lives, emission energies and intensities, branching ratios, coincident photons (ENSDF via IAEA LiveChart, NUBASE2020/AME2020) | 117 MB |
+| [`decay.db`](https://github.com/jtmorrell/curie-data/releases/download/v2.2/decay.db) | Decay data: half-lives, emission energies and intensities, branching ratios, coincident photons (ENSDF, mostly via IAEA LiveChart, NUBASE2020/AME2020) | 109 MB |
 | [`endf.db`](https://github.com/jtmorrell/curie-data/releases/download/v2/endf.db) | ENDF/B-VIII.1 neutron cross sections | 842 MB |
 | [`tendl.db`](https://github.com/jtmorrell/curie-data/releases/download/v2/tendl.db) | TENDL-2025 neutron cross sections, exclusive channels | 37 MB |
 | [`tendl_n_rp.db`](https://github.com/jtmorrell/curie-data/releases/download/v2/tendl_n_rp.db) | TENDL-2025 neutron residual-product cross sections | 55 MB |
@@ -52,7 +52,7 @@ assets and the sharded libraries carry hundreds of files each. The current gener
 |---|---|
 | `v2` | The 10 whole database files + `SHA256SUMS` + `data_manifest.toml` |
 | `v2.1` | `decay.db` re-published with the stamp `v2.1` + `SHA256SUMS` + `data_manifest.toml` |
-| `v2.2` | `decay.db` with coincident photons calculated from the level schemes, decay modes for 741 more excited states, repeated gamma rays stored once and ten positron end points corrected + `SHA256SUMS` + `data_manifest.toml` |
+| `v2.2` | `decay.db` with coincident photons calculated from the level schemes, decay modes for 743 more excited states, repeated gamma rays and their conversion electrons stored once and 113 positron end points corrected + `SHA256SUMS` + `data_manifest.toml` |
 | `v2-endf` | ENDF/B-VIII.1 per-target shards (`endf_<TABLE>.db`, one table each) |
 | `v2-tendl` | TENDL-2025 exclusive-channel shards |
 | `v2-tendl-n-rp` | TENDL-2025 neutron residual-product shards |
@@ -99,7 +99,7 @@ rather than per-target tables, and the others are small.
 The full pipeline that produces a data generation lives here:
 
 - `scripts/fetch/` downloads the upstream evaluations (ENDF/B, TENDL, IAEA
-  LiveChart, IRDFF-II, IAEA monitors), pinned in `sources_manifest.toml`.
+  LiveChart, ENSDF, IRDFF-II, IAEA monitors), pinned in `sources_manifest.toml`.
 - `scripts/build/` builds each database from the fetched sources. The TENDL
   libraries carry a curated target set — naturally occurring or half-life of at
   least one year, ground states and isomeric targets alike — defined by
