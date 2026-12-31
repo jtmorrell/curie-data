@@ -17,3 +17,4 @@ shards-v2/
 # Local Claude Code working notes (do not commit upstream)
 CLAUDE.md
 .claude/
+build/*.db-journal
