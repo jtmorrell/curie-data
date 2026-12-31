@@ -40,6 +40,9 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent))
 from common import ARCHIVE_ROOT, curie_nuclide, curie_target, open_fresh, write_version
 
+# the release tag of this file, stored in it as its generation
+GENERATION = 'v2.4'
+
 FAMILIES = ['monitors', 'gamma', 'positron', 'therapeutic']  # priority order
 
 # Known defects in the IAEA-posted files, each verified by hand. A conflicting
@@ -264,7 +267,7 @@ def main():
     write_version(con, 'iaea_monitors',
                   'IAEA recommended cross sections (www-nds.iaea.org/medical): '
                   'Monitor Reactions-2025 + gamma/positron/therapeutic emitters',
-                  'site as of 2026-07')
+                  'site as of 2026-07', generation=GENERATION)
     con.commit()
 
     print(f'{len(reactions)} reactions written')

@@ -164,9 +164,15 @@ def validate_iaea_monitors(con):
     check('natTi(p,x)48V present, peak sigma plausible (300-500 mb)',
           ti[0][0] > 0 and 300 < ti[0][1] < 500, str(ti[0]))
 
+    # the isomer is about 600 mb there, the ground state about 100 mb
+    cd = q(con, "SELECT product,cross_section FROM proton WHERE target='110CD' "
+                "AND outgoing='n' AND energy BETWEEN 11.9 AND 12.1")
+    check('110Cd(p,n) below 200 mb at 12 MeV is the ground state 110gIn',
+          bool(cd) and all(p == '110INg' and xs < 200 for p, xs in cd), str(cd[:3]))
+
     ver = q(con, 'SELECT library,generation,build_date FROM _version')
     check('_version stamp', len(ver) == 1 and ver[0][0] == 'iaea_monitors'
-          and ver[0][1] == 'v2', str(ver))
+          and ver[0][1] == builder.GENERATION, str(ver))
 
 
 def coverage_diff_iaea(con):

@@ -20,7 +20,7 @@ downloads), the current data generation's databases are:
 | [`tendl_d_rp.db`](https://github.com/jtmorrell/curie-data/releases/download/v2/tendl_d_rp.db) | TENDL-2025 deuteron residual-product cross sections | 37 MB |
 | [`tendl_a_rp.db`](https://github.com/jtmorrell/curie-data/releases/download/v2/tendl_a_rp.db) | TENDL-2025 alpha residual-product cross sections | 32 MB |
 | [`IRDFF.db`](https://github.com/jtmorrell/curie-data/releases/download/v2/IRDFF.db) | IRDFF-II neutron dosimetry cross sections | 38 MB |
-| [`iaea_monitors.db`](https://github.com/jtmorrell/curie-data/releases/download/v2/iaea_monitors.db) | IAEA charged-particle monitor reactions (2025) | 10 MB |
+| [`iaea_monitors.db`](https://github.com/jtmorrell/curie-data/releases/download/v2.4/iaea_monitors.db) | IAEA charged-particle monitor reactions (2025) | 10 MB |
 | [`ziegler.db`](https://github.com/jtmorrell/curie-data/releases/download/v2.3/ziegler.db) | Stopping powers and atomic data | 0.2 MB |
 
 Place the files you need in curie's data directory — `%LOCALAPPDATA%\curie` on
@@ -32,6 +32,8 @@ macOS — and curie uses them as-is. Downloads can be verified against the
 for `decay.db`,
 [`v2.3`](https://github.com/jtmorrell/curie-data/releases/download/v2.3/SHA256SUMS)
 for `ziegler.db`,
+[`v2.4`](https://github.com/jtmorrell/curie-data/releases/download/v2.4/SHA256SUMS)
+for `iaea_monitors.db`,
 [`v2`](https://github.com/jtmorrell/curie-data/releases/download/v2/SHA256SUMS)
 for the others. The full manual-installation recipe (including
 installing curie itself without PyPI access) is in the
@@ -56,6 +58,7 @@ assets and the sharded libraries carry hundreds of files each. The current gener
 | `v2.1` | `decay.db` re-published with the stamp `v2.1` + `SHA256SUMS` + `data_manifest.toml` |
 | `v2.2` | `decay.db` with coincident photons calculated from the level schemes, decay modes for 743 more excited states, repeated gamma rays and their conversion electrons stored once and 113 positron end points corrected + `SHA256SUMS` + `data_manifest.toml` |
 | `v2.3` | `ziegler.db` with the atomic mass of Mo, the densities of 16 elements and the compounds Air, Kapton, Polyester and SS_316 corrected + `SHA256SUMS` + `data_manifest.toml` |
+| `v2.4` | `iaea_monitors.db` with the 110Cd(p,n) curve stored under the ground state 110gIn, which it follows, and not under the isomer + `SHA256SUMS` + `data_manifest.toml` |
 | `v2-endf` | ENDF/B-VIII.1 per-target shards (`endf_<TABLE>.db`, one table each) |
 | `v2-tendl` | TENDL-2025 exclusive-channel shards |
 | `v2-tendl-n-rp` | TENDL-2025 neutron residual-product shards |
@@ -84,8 +87,8 @@ rather than per-target tables, and the others are small.
   alongside the old ones, and ships to users via a new curie release carrying the
   updated registry.
 - A single file revised within a generation is re-published on a tag
-  `v<generation>.<n>` (`v2.2` for `decay.db`, `v2.3` for `ziegler.db`), and the tag name is the
-  generation stamp the file carries. The registry gives that file the tag's
+  `v<generation>.<n>` (`v2.2` for `decay.db`, `v2.3` for `ziegler.db`, `v2.4` for
+  `iaea_monitors.db`), and the tag name is the generation stamp the file carries. The registry gives that file the tag's
   base_url; the generation tag keeps its earlier copy for the curie versions
   pinned to it. An installation that holds the earlier copy gets curie's
   data-generation warning at first connection until `ci.download('<library>')`
