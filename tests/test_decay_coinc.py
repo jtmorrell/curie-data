@@ -1,10 +1,7 @@
-"""Tests for the half-life-aware coincidence pair cut in decay_coinc.
+"""Tests for the photon pairs calculated from level schemes in decay_coinc.
 
-A gamma separated from its partner photon by a long-lived intermediate level
-is not truly coincident: the cut drops any pair whose cascade transits a level
-whose half-life exceeds ISOMER_HALFLIFE_CUT_S. Fixtures mirror the paceENSDF
-JSON structure (decaySingles level records, GG indexed cascade sequences, GX
-single-hop gamma legs) rather than the shipped data.
+Each scheme is small enough that its pairs follow by hand; the expected
+values in the tests are written out as those products.
 
 Run with `python3 -m pytest tests/` or directly with
 `python3 tests/test_decay_coinc.py`.
@@ -15,115 +12,135 @@ from pathlib import Path
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'scripts' / 'build'))
-from decay_coinc import (ISOMER_HALFLIFE_CUT_S, build_singles_index,
-                         cascade_transitions, cut_all_cascades,
-                         transits_delaying_isomer)
+from decay_coinc import (ISOMER_HALFLIFE_CUT_S, Scheme, Transition, k_capture,
+                         read_scheme, same_level, state_pairs)
+
+G, A, B, C = (('', e) for e in (0.0, 100.0, 300.0, 700.0))
 
 
-def _single(i_init, i_final, isomer=False, hl=None):
-    """A decaySingles level record with the fields the cut reads."""
-    return {'levelIndexInitial': i_init, 'levelIndexFinal': i_final,
-            'levelIsomer': isomer, 'levelHalfLifeConverted': hl}
+def gg(scheme):
+    out = {}
+    for t, v, p in scheme.gamma_gamma():
+        out[(t.e, v.e)] = out.get((t.e, v.e), 0.0) + p
+    return out
 
 
-# A daughter level scheme modeled on 113In following 113Sn EC/beta+ decay:
-# the 391.698 keV level (index 1 -> 0) is the 5968.56 s 113mIn isomer; the
-# 1029.73 keV level (index 3) and 646.83 keV level (index 2) are prompt.
-SINGLES = [
-    _single(1, 0, isomer=True, hl=5968.56),   # 391.698 keV isomer
-    _single(2, 0),                             # prompt 646.83 keV
-    _single(2, 1),                             # prompt 255.134 keV
-    _single(3, 2, isomer=True, hl=3.3e-10),    # sub-ns isomer (below the cut)
-    _single(3, 1),                             # prompt 638.03 keV
-    _single(4, 0, isomer=True, hl=None),       # isomer, unknown half-life
-]
-INDEX = build_singles_index(SINGLES)
+def test_simple_cascade():
+    """Two gamma rays in a row, the second with conversion coefficient 1:
+    half of the decays that emit the first also emit the second."""
+    s = Scheme([Transition(200.0, 80.0, B, A), Transition(100.0, 40.0, A, G, 1.0)])
+    assert gg(s) == {(200.0, 100.0): pytest.approx(80.0 * 0.5)}
 
 
-@pytest.mark.parametrize('seq,expect_cut,expect_unknown', [
-    # GG mid-cascade isomer: 255.134/391.698 cascade [2, 1, 0] transits the
-    # 391.698 keV isomer on its (1 -> 0) leg -> cut. The gate level (2) is
-    # prompt, so the gate's own half-life field would miss this.
-    ([2, 1, 0], True, False),
-    # GG prompt cascade: 646.83/255.134 [2, 1] then... use [3, 1] (638.03)
-    # straight to the 391.698 level's floor without leaving an isomer.
-    ([3, 1], False, False),
-    # GG cascade transiting only a sub-nanosecond isomer (3 -> 2) stays.
-    ([3, 2], False, False),
-    # GG cascade transiting the unknown-half-life isomer (4 -> 0) -> cut,
-    # flagged unknown.
-    ([4, 0], True, True),
-])
-def test_gg_cascade_cut(seq, expect_cut, expect_unknown):
-    transitions = cascade_transitions(seq)
-    assert transits_delaying_isomer(transitions, INDEX) == (expect_cut,
-                                                            expect_unknown)
+def test_branched_cascade():
+    """From B, 3/4 go through A and 1/4 straight to the ground state; the
+    crossover is in coincidence with the gamma ray above B only."""
+    s = Scheme([Transition(400.0, 80.0, C, B), Transition(200.0, 60.0, B, A),
+                Transition(300.0, 20.0, B, G), Transition(100.0, 60.0, A, G)])
+    p = gg(s)
+    assert p[(400.0, 200.0)] == pytest.approx(80.0 * 0.75)
+    assert p[(400.0, 300.0)] == pytest.approx(80.0 * 0.25)
+    assert p[(400.0, 100.0)] == pytest.approx(80.0 * 0.75)
+    assert p[(200.0, 100.0)] == pytest.approx(60.0)
+    assert (300.0, 100.0) not in p
 
 
-@pytest.mark.parametrize('gamma_leg,expect_cut,expect_unknown', [
-    # GX blocked: the 391.698 keV gamma leg (1 -> 0) leaves the isomer.
-    ((1, 0), True, False),
-    # GX passing: the 255.134 keV gamma leg (2 -> 1) is prompt.
-    ((2, 1), False, False),
-    # GX blocked by an unknown-half-life isomer level.
-    ((4, 0), True, True),
-])
-def test_gx_single_hop_cut(gamma_leg, expect_cut, expect_unknown):
-    assert transits_delaying_isomer([gamma_leg], INDEX) == (expect_cut,
-                                                            expect_unknown)
+@pytest.mark.parametrize('level, half_life, pairs', [
+    # a slow middle level separates the photons before and after it
+    (B, 1.0, {(200.0, 100.0)}),
+    (A, 1.0, {(400.0, 200.0)}),
+    # what leaves a slow level is in coincidence with what follows it
+    (C, 1.0, {(400.0, 200.0), (400.0, 100.0), (200.0, 100.0)}),
+    (B, ISOMER_HALFLIFE_CUT_S, {(400.0, 200.0), (400.0, 100.0), (200.0, 100.0)}),
+    (B, None, {(400.0, 200.0), (400.0, 100.0), (200.0, 100.0)})])
+def test_slow_level(level, half_life, pairs):
+    s = Scheme([Transition(400.0, 50.0, C, B), Transition(200.0, 50.0, B, A),
+                Transition(100.0, 50.0, A, G)], {level: half_life})
+    assert set(gg(s)) == pairs
 
 
-def _seq(*levels):
-    """A coincidenceCascadeSequences entry carrying one indexed cascade."""
-    return {'indexedTransitionSequence': list(levels)}
+def test_only_the_slow_path_is_cut():
+    """C reaches A directly (prompt) and through the slow level B: only the
+    direct share is in coincidence with what leaves A."""
+    s = Scheme([Transition(600.0, 30.0, C, A), Transition(400.0, 70.0, C, B),
+                Transition(200.0, 70.0, B, A), Transition(100.0, 100.0, A, G)],
+               {B: 1.0})
+    p = gg(s)
+    assert p[(600.0, 100.0)] == pytest.approx(30.0)
+    assert (400.0, 100.0) not in p
+    assert p[(200.0, 100.0)] == pytest.approx(70.0)
 
 
-# Mixed multi-sequence records: a GG pair carries several parallel cascade
-# paths connecting the same two gammas. The pair is cut only when EVERY path
-# is delayed; one prompt path keeps the whole pair (partially coincident).
-@pytest.mark.parametrize('sequences,expect_cut,expect_unknown', [
-    # One blocked path ([2, 1, 0] transits the 391.698 keV isomer on 1 -> 0)
-    # and one prompt path ([3, 1]): a prompt route exists -> KEPT.
-    ([_seq(2, 1, 0), _seq(3, 1)], False, False),
-    # Prompt path listed first, blocked path second -> still KEPT; the rule is
-    # order-independent, unlike the former seqs[0]-only decision.
-    ([_seq(3, 1), _seq(2, 1, 0)], False, False),
-    # Every path transits the same long-lived isomer -> CUT.
-    ([_seq(2, 1, 0), _seq(2, 1, 0)], True, False),
-    # Both paths delayed, one via the unknown-half-life isomer (4 -> 0) -> CUT,
-    # flagged unknown.
-    ([_seq(2, 1, 0), _seq(4, 0)], True, True),
-    # A single blocked sequence behaves like the old single-sequence path.
-    ([_seq(2, 1, 0)], True, False),
-])
-def test_mixed_multi_sequence_cut(sequences, expect_cut, expect_unknown):
-    assert cut_all_cascades(sequences, INDEX) == (expect_cut, expect_unknown)
+def test_annihilation_pairs_use_the_feeding_of_the_level():
+    """B is fed by capture alone, A by positrons (30) and from B (50): the
+    gamma ray of B has no annihilation partner, that of A in 30 of 80."""
+    s = Scheme([Transition(200.0, 50.0, B, A), Transition(100.0, 80.0, A, G)],
+               feed={B: (0.0, 50.0), A: (30.0, 0.0)})
+    p = {t.e: x for t, x in s.gamma_511()}
+    assert p[200.0] == 0.0
+    assert p[100.0] == pytest.approx(2 * 30.0)
 
 
-def test_mixed_kept_diverges_from_seq0_rule():
-    """The kept mixed record is exactly where the former seqs[0]-only rule
-    over-cut: its first sequence is delayed, so the old rule would drop it,
-    while the all-sequences rule keeps it for the prompt second path."""
-    sequences = [_seq(2, 1, 0), _seq(3, 1)]
-    seq0 = cascade_transitions(sequences[0]['indexedTransitionSequence'])
-    assert transits_delaying_isomer(seq0, INDEX) == (True, False)   # old: cut
-    assert cut_all_cascades(sequences, INDEX) == (False, False)     # new: keep
+def test_annihilation_pairs_end_at_a_slow_level():
+    s = Scheme([Transition(200.0, 50.0, B, A), Transition(100.0, 50.0, A, G)],
+               {A: 1.0}, {B: (50.0, 0.0)})
+    p = {t.e: x for t, x in s.gamma_511()}
+    assert p == {200.0: pytest.approx(100.0), 100.0: 0.0}
 
 
-def test_threshold_boundary():
-    """A level exactly at the cut is kept; one above it is dropped."""
-    idx = build_singles_index([
-        _single(1, 0, isomer=True, hl=ISOMER_HALFLIFE_CUT_S),
-        _single(2, 0, isomer=True, hl=ISOMER_HALFLIFE_CUT_S * 10),
-    ])
-    assert transits_delaying_isomer([(1, 0)], idx) == (False, False)
-    assert transits_delaying_isomer([(2, 0)], idx) == (True, False)
+def test_k_vacancies_before_and_after():
+    """Capture feeds B (100, all K). The 200 keV transition has K
+    conversion coefficient 0.25 (80 photons, 20 K electrons), the 100 keV
+    transition 1.0 (50 and 50)."""
+    s = Scheme([Transition(200.0, 80.0, B, A, 0.25, 0.25),
+                Transition(100.0, 50.0, A, G, 1.0, 1.0)], feed={B: (0.0, 100.0)})
+    n = {t.e: x for t, x in s.gamma_vacancy({B: 100.0})}
+    assert n[200.0] == pytest.approx(80.0 * (1.0 + 0.5))
+    assert n[100.0] == pytest.approx(50.0 * (1.0 + 0.2))
 
 
-def test_non_isomer_never_cuts():
-    """A long half-life on a non-isomer level never cuts."""
-    idx = build_singles_index([_single(1, 0, isomer=False, hl=1e9)])
-    assert transits_delaying_isomer([(1, 0)], idx) == (False, False)
+def test_vacancies_do_not_cross_a_slow_level():
+    s = Scheme([Transition(200.0, 80.0, B, A, 0.25, 0.25),
+                Transition(100.0, 50.0, A, G, 1.0, 1.0)], {A: 1.0}, {B: (0.0, 100.0)})
+    n = {t.e: x for t, x in s.gamma_vacancy({B: 100.0})}
+    assert n == {200.0: pytest.approx(80.0), 100.0: 0.0}
+
+
+def test_k_capture_meets_the_stored_vacancies():
+    feed = {G: (0.0, 40.0), B: (0.0, 60.0)}
+    k = k_capture(feed, 400.0, 30.0, 80.0)
+    assert sum(k.values()) == pytest.approx(80.0)
+    # the share of K capture is smaller at the smaller transition energy
+    assert k[B] / 60.0 < k[G] / 40.0
+    # and none is left where the energy is below the K binding energy
+    assert B not in k_capture(feed, 320.0, 30.0)
+
+
+@pytest.mark.parametrize('token, start, e_gamma, want', [
+    ('474.06', None, None, ('', 474.059)),
+    ('464.8', None, None, ('', 464.83)),
+    ('0.0', None, None, ('', 0.0)),
+    ('104.05', ('X', 282.17), 178.0, ('X', 104.05)),
+    ('104.05', ('X', 282.17), 150.0, ('', 104.05)),
+    ('510.2', None, None, ('', 510.2)),
+    ('', None, None, None)])
+def test_level_names(token, start, e_gamma, want):
+    levels = {('', 0.0), ('', 474.059), ('', 464.83), ('X', 104.05), ('X', 282.17)}
+    assert same_level(token, levels, start, e_gamma) == want
+
+
+def test_pairs_of_a_read_scheme():
+    """From file rows to pairs: a K electron belongs to the gamma ray one
+    binding energy above it, and the K lines share the vacancies as their
+    stored intensities."""
+    g = [{'energy': '200', 'intensity': '80', 'start_level_energy': '300', 'end_level_energy': '100.0'},
+         {'energy': '100', 'intensity': '', 'start_level_energy': '100.02', 'end_level_energy': '0', 'conversion_coeff': '1'}]
+    e = [{'energy': '70', 'intensity': '40', 'type': 'CE', 'shell': 'K'}]
+    s = read_scheme(g, e, [], 30.0, {200.0: 80.0, 100.0: 40.0})
+    p = {(a, b, t): i for a, b, t, i, _ in state_pairs(s, (0.9, 30.0, {}), {25.0: 27.0, 28.0: 9.0}, 0.0, 0.0)}
+    assert p[(200.0, 100.0, 'g')] == pytest.approx(40.0)
+    assert p[(200.0, 25.0, 'XR')] == pytest.approx(80.0 * 0.5 * 0.9 * 0.75)
+    assert p[(200.0, 28.0, 'XR')] == pytest.approx(80.0 * 0.5 * 0.9 * 0.25)
 
 
 if __name__ == '__main__':

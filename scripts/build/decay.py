@@ -1052,13 +1052,12 @@ def load_v1_isomers():
     return out
 
 
-def main():
-    nubase = load_nubase()
+def state_universe(nubase):
+    """(identities, isomers_of, iso_rows): every nuclide with its admitted
+    isomers and their numbering, reconciled against the previous
+    generation's names by construction."""
     v1_iso = load_v1_isomers()
     gs = list(csv.DictReader(open(LC / 'ground_states.csv')))
-
-    # pass 1: the state universe (isomer admission + numbering, reconciled
-    # against the previous generation's names by construction)
     isomers_of = {}                       # (A, Z) -> [E_kev ascending]
     iso_rows = {}                         # (A, Z) -> [(E_kev, level)]
     identities = []
@@ -1071,8 +1070,13 @@ def main():
         isomers_of[(a, z)] = [(rank, e, l['energy'] or 0.0, l['shift'])
                               for rank, e, l in iso]
         iso_rows[(a, z)] = iso
+    return identities, isomers_of, iso_rows
 
-    # pass 2: rows + closure
+
+def main():
+    nubase = load_nubase()
+    identities, isomers_of, iso_rows = state_universe(nubase)
+
     BUILD_DIR.mkdir(exist_ok=True)
     path = BUILD_DIR / 'decay.db'
     if path.exists():
