@@ -64,6 +64,6 @@ source = "TENDL-2025 (alpha residual products; new in v2)"
 
 [db."ziegler.db"]
 size_bytes = 188416
-sha256 = "a010501e03798faa39b901e9d351cf4d4a158c1904d2543d84addb54182f8110"
+sha256 = "6aa6b7713844ba60d97d866960ec76819aed0cb7e95e777847cc4f45e32811a3"
 tag = "v2.3"
 source = "Andersen-Ziegler stopping powers + NIST photon attenuation (carried over from v1), with corrections from NIST tables (the mass of Mo, the densities of the gases, Be, Ca, Pm and Ac, and the compounds Air, Kapton and Polyester), the Royal Society of Chemistry (the density of Br) and the grade limits of type 316 (SS_316)"
