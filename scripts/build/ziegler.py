@@ -15,7 +15,8 @@ References:
 - Air: the same NIST tables, Table 2, dry air near sea level
 - Kapton: NIST STAR, Kapton polyimide film (C22H10N2O5)
 - Polyester: NIST Table 2, polyethylene terephthalate (C10H8O4)
-- SS_316: carbon at 0.079 % by weight; the limit of type 316 is 0.08 %
+- SS_316: carbon (0.079 % by weight), Cr (17.99 %) and Mo (3.00 %) within
+  the limits of type 316 (ASTM A240: 0.08, 16 to 18 and 2 to 3 %)
 """
 import argparse
 import os
@@ -38,13 +39,13 @@ DENSITIES = {  # g/cm3
     'H': 8.375e-5, 'He': 1.663e-4, 'N': 1.165e-3, 'O': 1.332e-3,
     'F': 1.580e-3, 'Ne': 8.385e-4, 'Cl': 2.995e-3, 'Ar': 1.662e-3,
     'Kr': 3.478e-3, 'Xe': 5.485e-3, 'Rn': 9.066e-3,
-    'Be': 1.848, 'Ca': 1.55, 'Br': 3.1028}
+    'Be': 1.848, 'Ca': 1.55, 'Br': 3.1028, 'Pm': 7.22, 'Ac': 10.07}
 
 COMPOUNDS = {  # density in g/cm3, relative numbers of atoms
     'Air': (1.205e-3, 'C:0.00015,N:0.784423,O:0.210756,Ar:0.004671'),
     'Kapton': (1.42, 'H:10.0,C:22.0,N:2.0,O:5.0'),
     'Polyester': (1.38, 'C:10.0,H:8.0,O:4.0'),
-    'SS_316': (7.93, 'Fe:1.2,Cr:0.346,Ni:0.17,Mo:0.031,Mn:0.018,C:0.0065')}
+    'SS_316': (7.93, 'Fe:1.2,Cr:0.342,Ni:0.17,Mo:0.0309,Mn:0.018,C:0.0065')}
 
 
 def _set(con, sql, values):
@@ -78,7 +79,8 @@ def build(source, out, generation, sha256=SOURCE_SHA256):
                 con, 'ziegler',
                 'Andersen-Ziegler stopping powers, NIST attenuation '
                 'coefficients, atomic weights, densities and compounds',
-                'v2 release with corrected masses, densities and compounds',
+                'v2 release; the mass of Mo, 16 densities and 4 compounds '
+                'corrected, mostly from NIST tables',
                 generation)
             con.commit()
         finally:

@@ -250,10 +250,10 @@ def _release_body(generation, tag, paths):
     revised = sorted(p.name for p in paths if p.name in reg.get('revisions', {}))
     if tag in _revision_tags(reg):
         return ('curie nuclear-data release {}: {} of generation {}, '
-                're-published with the stamp {}; the other databases stay on '
-                'the {} release. Fetched by curie via '
-                'curie/data_registry.json.'.format(
-                    tag, ', '.join(revised), generation, tag, generation))
+                're-published with the stamp {}. Every other database has the '
+                'release that curie/data_registry.json names, from which '
+                'curie fetches it.'.format(
+                    tag, ', '.join(revised), generation, tag))
     return ('curie nuclear-data release, generation {}. Fetched by curie via '
             'curie/data_registry.json.'.format(generation))
 
