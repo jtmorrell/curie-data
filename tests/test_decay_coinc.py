@@ -143,13 +143,58 @@ def test_pairs_of_a_read_scheme():
     binding energy above it, and the K lines share the vacancies as their
     stored intensities."""
     g = [{'energy': '200', 'intensity': '80', 'start_level_energy': '300', 'end_level_energy': '100.0'},
-         {'energy': '100', 'intensity': '', 'start_level_energy': '100.02', 'end_level_energy': '0', 'conversion_coeff': '1'}]
+         {'energy': '100', 'intensity': '40', 'start_level_energy': '100.02', 'end_level_energy': '0', 'conversion_coeff': '1'}]
     e = [{'energy': '70', 'intensity': '40', 'type': 'CE', 'shell': 'K'}]
-    s = read_scheme(g, e, [], 30.0, {200.0: 80.0, 100.0: 40.0})
+    s = read_scheme(g, e, [], 30.0)
     p = {(a, b, t): i for a, b, t, i, _ in state_pairs(s, (0.9, 30.0, {}), {25.0: 27.0, 28.0: 9.0}, 0.0, 0.0)}
     assert p[(200.0, 100.0, 'g')] == pytest.approx(40.0)
     assert p[(200.0, 25.0, 'XR')] == pytest.approx(80.0 * 0.5 * 0.9 * 0.75)
     assert p[(200.0, 28.0, 'XR')] == pytest.approx(80.0 * 0.5 * 0.9 * 0.25)
+
+
+def _row(e, i, a, b, hl=''):
+    return {'energy': str(e), 'intensity': str(i), 'start_level_energy': str(a),
+            'end_level_energy': str(b), 'start_level_hl': str(hl)}
+
+
+CASCADE = [_row(200, 50, 300, 100), _row(100, 50, 100, 0)]
+
+
+def test_half_life_from_the_daughter_levels():
+    levels = [{'shift': '', 'energy': 99.8, 'hl_sec': 15.7},
+              {'shift': 'X', 'energy': 100.0, 'hl_sec': None}]
+    assert gg(read_scheme(CASCADE, [], [], None)) == {(200.0, 100.0): 50.0}
+    assert gg(read_scheme(CASCADE, [], [], None, levels)) == {}
+    # one given with the gamma rays is preferred
+    rows = [CASCADE[0], _row(100, 50, 100, 0, '1e-9')]
+    assert gg(read_scheme(rows, [], [], None, levels)) == {(200.0, 100.0): 50.0}
+
+
+def test_second_placement_without_an_intensity():
+    """200 keV is listed again above the 300 keV level, without an
+    intensity: it gives no pairs there."""
+    rows = [_row(200, '', 500, 300), *CASCADE]
+    assert gg(read_scheme(rows, [], [], None)) == {(200.0, 100.0): 50.0}
+
+
+def test_only_exit_without_an_intensity():
+    """The 5 keV transition has no intensity, but the 105 keV level has no
+    other exit, so the cascade goes on; with two such exits it is unknown."""
+    rows = [_row(195, 50, 300, 105), _row(5, '', 105, 100), _row(100, 50, 100, 0)]
+    assert gg(read_scheme(rows, [], [], None)) == {(195.0, 100.0): 50.0}
+    rows.append(_row(105, '', 105, 0))
+    assert gg(read_scheme(rows, [], [], None)) == {}
+
+
+def test_missing_end_level():
+    """Without an end level a gamma ray still counts among the decays of its
+    level (40 of 50 at 300 keV); paceENSDF can give the end level."""
+    rows = [_row(400, 50, 700, 300), _row(200, 40, 300, ''), _row(300, 10, 300, 0),
+            _row(100, 40, 100, 0)]
+    p = gg(read_scheme(rows, [], [], None))
+    assert p == {(400.0, 200.0): 40.0, (400.0, 300.0): 10.0}
+    p = gg(read_scheme(rows, [], [], None, pace=[_row(200.01, 39, 300.1, 100)]))
+    assert p[(200.0, 100.0)] == 40.0 and p[(400.0, 100.0)] == 40.0
 
 
 if __name__ == '__main__':
