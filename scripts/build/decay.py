@@ -141,6 +141,7 @@ def read_levels(a, symbol):
             if not row[3].strip():        # blank continuation rows
                 continue
             out.append({'idx': int(row[3]), 'energy': fnum(row[5]),
+                        'unc_energy': fnum(row[6]),
                         'shift': row[4].strip(), 'jp': row[8].strip(),
                         'hl_sec': fnum(row[14]), 'unc_hl_sec': fnum(row[15]),
                         'operator_hl': row[11].strip(),

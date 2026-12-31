@@ -161,10 +161,14 @@ CASCADE = [_row(200, 50, 300, 100), _row(100, 50, 100, 0)]
 
 
 def test_half_life_from_the_daughter_levels():
-    levels = [{'shift': '', 'energy': 99.8, 'hl_sec': 15.7},
-              {'shift': 'X', 'energy': 100.0, 'hl_sec': None}]
+    levels = [{'shift': '', 'energy': 99.8, 'unc_energy': None, 'hl_sec': 15.7},
+              {'shift': 'X', 'energy': 100.0, 'unc_energy': None, 'hl_sec': None}]
     assert gg(read_scheme(CASCADE, [], [], None)) == {(200.0, 100.0): 50.0}
     assert gg(read_scheme(CASCADE, [], [], None, levels)) == {}
+    # the two files can differ by the uncertainty of the level energy
+    for unc, pairs in ((4.0, 0), (1.5, 1), (None, 1)):
+        far = [{'shift': '', 'energy': 102.0, 'unc_energy': unc, 'hl_sec': 0.6}]
+        assert len(gg(read_scheme(CASCADE, [], [], None, far))) == pairs
     # one given with the gamma rays is preferred
     rows = [CASCADE[0], _row(100, 50, 100, 0, '1e-9')]
     assert gg(read_scheme(rows, [], [], None, levels)) == {(200.0, 100.0): 50.0}
@@ -182,6 +186,10 @@ def test_only_exit_without_an_intensity():
     other exit, so the cascade goes on; with two such exits it is unknown."""
     rows = [_row(195, 50, 300, 105), _row(5, '', 105, 100), _row(100, 50, 100, 0)]
     assert gg(read_scheme(rows, [], [], None)) == {(195.0, 100.0): 50.0}
+    # a slow level can decay in another way, so nothing goes on from it
+    slow = [{'shift': '', 'energy': 105.0, 'unc_energy': None, 'hl_sec': 24.5}]
+    s = read_scheme(rows, [], [], None, slow)
+    assert gg(s) == {} and s.exits == {}
     rows.append(_row(105, '', 105, 0))
     assert gg(read_scheme(rows, [], [], None)) == {}
 
@@ -195,6 +203,9 @@ def test_missing_end_level():
     assert p == {(400.0, 200.0): 40.0, (400.0, 300.0): 10.0}
     p = gg(read_scheme(rows, [], [], None, pace=[_row(200.01, 39, 300.1, 100)]))
     assert p[(200.0, 100.0)] == 40.0 and p[(400.0, 100.0)] == 40.0
+    # but not one that does not fit the energy of the gamma ray
+    p = gg(read_scheme(rows, [], [], None, pace=[_row(200.01, 39, 300.1, 10)]))
+    assert p == {(400.0, 200.0): 40.0, (400.0, 300.0): 10.0}
 
 
 if __name__ == '__main__':

@@ -72,7 +72,10 @@ THRESHOLD_PCT = 1e-4
 # boundary is detector-dependent.
 ISOMER_HALFLIFE_CUT_S = 1e-6
 LEVEL_KEV = 1.0          # feeding rows name their level rounded, to 1 keV
-TWO_ME_KEV = 1022.0
+LEVEL_MAX_KEV = 5.0
+# an end level fits a gamma ray if the level energies differ by its energy
+# within this; that of 570 keV of 212Po m1 is 18 keV off
+END_KEV = 25.0
 # L-and-higher to K capture ratio per squared energy ratio, for a decay
 # whose stored x-rays do not give it
 OUTER_TO_K = 0.15
@@ -101,8 +104,10 @@ class Scheme:
     def __init__(self, transitions, half_lives=(), feed=(), exits=()):
         self.t = list(transitions)
         self.feed = dict(feed)
-        self.exits = dict(exits)
         half_lives = dict(half_lives)
+        # a slow level can decay in another way than by its one transition
+        self.exits = {a: b for a, b in dict(exits).items() if
+                      (half_lives.get(a) or 0.0) <= ISOMER_HALFLIFE_CUT_S}
         self.levels = sorted({t.a for t in self.t} | {t.b for t in self.t}
                              | set(self.exits) | set(self.exits.values()),
                              key=lambda lv: -lv[1])
@@ -291,10 +296,13 @@ def same_level(token, levels, start=None, e_gamma=None):
 
 
 def level_half_life(lv, level_list):
-    """Half-life [s] of a level from the level list of the daughter."""
+    """Half-life [s] of a level from the level list of the daughter: that of
+    the nearest level within LEVEL_KEV, or within the uncertainty of the
+    listed energy, up to LEVEL_MAX_KEV."""
     near = [x for x in level_list
             if x['shift'] == lv[0] and x['energy'] is not None
-            and abs(x['energy'] - lv[1]) < LEVEL_KEV]
+            and abs(x['energy'] - lv[1]) < max(
+                LEVEL_KEV, min(x['unc_energy'] or 0.0, LEVEL_MAX_KEV))]
     if not near:
         return None
     return min(near, key=lambda x: abs(x['energy'] - lv[1]))['hl_sec']
@@ -306,8 +314,10 @@ def missing_end(e, a, pace):
     that the gamma ray still counts among the decays of its start level."""
     for r in pace:
         start = level_key(r['start_level_energy'])
-        if abs(fnum(r['energy']) - e) < 0.05 and start \
-                and abs(start[1] - a[1]) < LEVEL_KEV:
+        end = level_key(r['end_level_energy'])
+        if abs(fnum(r['energy']) - e) < 0.05 and start and end \
+                and abs(start[1] - a[1]) < LEVEL_KEV \
+                and abs(start[1] - end[1] - e) < END_KEV:
             co_report['end_from_pace'] += 1
             return r['end_level_energy']
     co_report['end_unknown'] += 1
