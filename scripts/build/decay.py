@@ -39,6 +39,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
 from common import ARCHIVE_ROOT, BUILD_DIR, ELEMENTS, write_version
+from isomeric import isomer_shares, load_adopted, only_isomeric
 
 LC = ARCHIVE_ROOT / 'livechart'
 NUBASE = ARCHIVE_ROOT / 'ame2020' / 'nubase_4.mas20.txt'
@@ -49,7 +50,7 @@ TWO_ME_KEV = 1022.0
 # The stamp this build writes to _version.generation. It runs ahead of the
 # other libraries' generation when decay.db alone is re-published under a
 # release tag of its own, whose name is this stamp.
-DECAY_GENERATION = 'v2.1'
+DECAY_GENERATION = 'v2.2'
 
 with open(Path(__file__).parent / 'decay_modes.toml', 'rb') as _f:
     MODE_MAP = tomllib.load(_f)
@@ -87,8 +88,8 @@ _NUBASE_UNITS = {'ys': 1e-24, 'zs': 1e-21, 'as': 1e-18, 'fs': 1e-15,
 
 
 def load_nubase():
-    """{(A, Z, i): {'hl_sec', 'stable', 'me_kev', 'exc_kev'}} — i = 0 for
-    the ground state, 1, 2, ... for the NUBASE isomer letters."""
+    """{(A, Z, i): {'hl_sec', 'stable', 'me_kev', 'exc_kev', 'modes'}} —
+    i = 0 for the ground state, 1, 2, ... for the NUBASE isomer letters."""
     out = {}
     for line in open(NUBASE, encoding='utf-8', errors='replace'):
         if line.startswith('#'):
@@ -120,8 +121,52 @@ def load_nubase():
             except ValueError:
                 hl = None
         out[(a, z, i)] = {'hl_sec': hl, 'stable': stable, 'me_kev': me,
-                          'exc_kev': exc}
+                          'exc_kev': exc, 'modes': nubase_modes(line[119:])}
     return out
+
+
+_NUBASE_MODES = {'B+': 'EC+B+', 'E+': 'B+'}
+
+
+def nubase_modes(s):
+    """[(LiveChart mode, percent)] from a NUBASE branch field, such as
+    'IT=86 2;B-=14 2'; the percentage is None for a mode with '?', a limit
+    or an estimate ('#')."""
+    out = []
+    for part in s.split(';'):
+        m = re.match(r'\s*([^\s=~<>?]+)\s*([=~]?)\s*([\d.]+(?:e-?\d+)?)?(#?)',
+                     part)
+        if m and m.group(1) != 'IS':
+            mode = m.group(1).upper()
+            out.append((_NUBASE_MODES.get(mode, mode),
+                        float(m.group(3)) if m.group(2) and m.group(3)
+                        and not m.group(4) else None))
+    return out
+
+
+def modes_without_data(nubase, a, z, state, half_life, named, levels):
+    """Decay modes of an isomer for which LiveChart gives no branch: those
+    measured according to NUBASE, or an isomeric transition where nothing
+    else can happen, or none. `named` are the modes LiveChart names."""
+    e_kev, near = state[1] * 1000.0, []
+    for i in range(1, 7):
+        nb = nubase.get((a, z, i))
+        if nb and nb['exc_kev'] is not None \
+                and abs(nb['exc_kev'] - e_kev) < max(5.0, 0.02 * e_kev) \
+                and (not half_life or not nb['hl_sec']
+                     or hl_close(half_life, nb['hl_sec'], 5.0)):
+            near.append((abs(nb['exc_kev'] - e_kev), i, nb['modes']))
+    listed = min(near)[2] if near else []
+    known = [(m, p) for m, p in listed if p and m in MODE_MAP]
+    if sum(p for m, p in known if not MODE_MAP[m].get('subset_of')) >= 50.0:
+        report['modes_from_nubase'] = report.get('modes_from_nubase', 0) + 1
+        return known
+    if only_isomeric(levels, state, half_life,
+                     [m for m, _ in listed] + list(named)):
+        report['modes_isomeric'] = report.get('modes_isomeric', 0) + 1
+        return [('IT', 100.0)]
+    report.setdefault('modes_open', []).append(f'{a}{ELEMENTS[z]} {state[0]}')
+    return []
 
 
 # --- LiveChart readers ---
@@ -498,10 +543,13 @@ def states_of(gs_row, iso):
         for rank, e_res, l in iso]
 
 
-def build_triples(a, z, symbol, states, target, modes, isomers_of):
+def build_triples(a, z, symbol, states, target, modes, isomers_of,
+                  adopted=()):
     """decay_mode string for one state; returns (string, closure_needs).
     `target` is the parent state's entry in `states`; isomers_of values
-    are (rank, E_res, raw, band) per state."""
+    are (rank, E_res, raw, band) per state. `adopted` holds the levels of the
+    nuclide in ENSDF, which give the ends of an isomeric transition for which
+    LiveChart lists no path to an isomer."""
     p_eres = target[1] * 1000.0
     # net subset percentages from their parent mode. An IT entry on a
     # GROUND state is a bookkeeping artifact of historically swapped
@@ -571,6 +619,13 @@ def build_triples(a, z, symbol, states, target, modes, isomers_of):
             feed = isomer_feeding(a, symbol, states, target, mode,
                                   [(rank, raw, band)
                                    for rank, _, raw, band in quads])
+            if mode == 'IT' and not sum(feed.values()):
+                got = isomer_shares(adopted, target, states)
+                feed = {rank: got.get(f'm{rank}', 0.0) * frac * 100.0
+                        for rank, *_ in quads}
+                key = 'isomer_path_from_ensdf' if got else 'isomer_path_open'
+                report.setdefault(key, []).append(
+                    f'{a}{symbol} {target[0]}')
             fsum = sum(feed.values()) / 100.0
             if fsum > frac * 1.02 + 1e-9:
                 report['feeding_overflow'].append(
@@ -1137,6 +1192,7 @@ def state_universe(nubase):
 
 def main():
     nubase = load_nubase()
+    adopted = load_adopted(level_token)
     identities, isomers_of, iso_rows = state_universe(nubase)
 
     BUILD_DIR.mkdir(exist_ok=True)
@@ -1189,9 +1245,6 @@ def main():
                      abund_g, unc_a_g, amu,
                      me_kev / 1000.0 if me_kev is not None else None, dm))
         for i, (rank, e_kev, l) in enumerate(iso_rows[(a, z)]):
-            dm_i, needs_i = build_triples(
-                a, z, symbol, states, states[1 + i], l['modes'], isomers_of)
-            all_needs.update(needs_i)
             abund, unc_abund = None, None
             if base == '180TA' and rank == 1:
                 abund, unc_abund = fnum(r['abundance']), fnum(r['unc_a'])
@@ -1223,6 +1276,14 @@ def main():
                         break
             if hl_i is None:
                 report['no_half_life'].append(f'{base}m{rank}')
+            modes, levels = l['modes'], adopted.get(base, [])
+            if len(modes) != 1 and not any(p for _, p in modes):
+                modes = modes_without_data(
+                    nubase, a, z, states[1 + i], hl_i,
+                    [m for m, _ in modes], levels)
+            dm_i, needs_i = build_triples(
+                a, z, symbol, states, states[1 + i], modes, isomers_of, levels)
+            all_needs.update(needs_i)
             rows.append((base, f'{base}m{rank}', e_kev / 1000.0, f'm{rank}',
                          l['jp'], a, z, a - z, symbol, 0, hl_i,
                          l['unc_hl_sec'], abund, unc_abund, amu,
@@ -1268,7 +1329,8 @@ def main():
     write_version(con, 'decay',
                   'ENSDF via IAEA LiveChart API mirror (chart + radiation), '
                   'NUBASE2020/AME2020 closure and estimates, ENSDF N-records '
-                  'via paceENSDF (unc_norm)',
+                  'via paceENSDF (unc_norm), adopted levels of ENSDF '
+                  '2026-08-05 (isomeric transitions)',
                   'LiveChart mirror 2026-07-16, per-row ENSDF cut-offs '
                   'recorded in the source archive',
                   generation=DECAY_GENERATION)
@@ -1280,9 +1342,13 @@ def main():
                 'feeding_overflow', 'nonclosing_branches',
                 'newcomer_excluded', 'floor_override', 'v1_isomer_lost',
                 'order_swap', 'gs_it_dropped', 'isomer_hl_from_nubase',
-                'isomer_hl_from_dataset', 'over_1000_dropped'):
+                'isomer_hl_from_dataset', 'over_1000_dropped',
+                'modes_open', 'isomer_path_from_ensdf', 'isomer_path_open'):
         if report.get(key):
             print(f'  {key}: {len(report[key])} — {report[key][:8]}')
+    print(f'  isomers without a branch in LiveChart: '
+          f'{report.get("modes_from_nubase", 0)} with that of NUBASE, '
+          f'{report.get("modes_isomeric", 0)} by isomeric transition only')
     if report['energy_estimated']:
         print(f'  band/unknown level energies estimated from NUBASE: '
               f'{len(report["energy_estimated"])}; no estimate available '

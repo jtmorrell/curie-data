@@ -117,7 +117,7 @@ def test_output_equal_to_source_refuses(tmp_path):
 def test_decay_build_writes_its_own_generation():
     import common
     import decay
-    assert decay.DECAY_GENERATION == 'v2.1'
+    assert decay.DECAY_GENERATION == 'v2.2'
     assert inspect.signature(common.write_version).parameters[
         'generation'].default == 'v2'
     # the build's write_version call passes the constant
