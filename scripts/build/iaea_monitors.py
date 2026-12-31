@@ -23,7 +23,8 @@ resolve through the other libraries.
 
 Rules:
   - reaction identity parsed from the data file's header line, never the
-    file name
+    file name; RELABELLED corrects the product where that line names the
+    wrong state
   - duplicate reactions across families: the monitor evaluation wins; a
     direct evaluation beats its cumulative twin
   - energy grids sorted; exact-duplicate rows collapsed; conflicting
@@ -116,11 +117,11 @@ def parse_zip(zf):
     prints 95 duplicate abscissae that the .xls resolves). Falls back to
     the .txt when no .xls is present.
     """
-    import xlrd
     xls = [n for n in zf.namelist() if n.lower().endswith('.xls')]
     if not xls:
         txts = [n for n in zf.namelist() if n.lower().endswith('.txt')]
         return parse_txt(zf.read(txts[0]).decode('utf-8', 'replace'))
+    import xlrd
     sheet = xlrd.open_workbook(file_contents=zf.read(xls[0])).sheet_by_index(0)
     reaction = str(sheet.cell_value(0, 0)).lstrip('﻿').strip()
     rows = []

@@ -32,7 +32,7 @@ source = "ENDF/B-VIII.1 neutron sublibrary, NJOY2016 RECONR (tolerance 0.005) + 
 size_bytes = 10309632
 sha256 = "644f3a9590fc45debabe5d53656604308c9dd3ba6247a0a8fe8de2dbbc6de7e5"
 tag = "v2.4"
-source = "IAEA Monitor Reactions 2025 + medical production sets, with the 110Cd(p,n) curve stored under the ground state 110gIn, which it follows"
+source = "IAEA Monitor Reactions 2025 + medical production sets, with the product of the 110Cd(p,n) curve corrected from the isomer 110mIn to the ground state 110gIn"
 
 [db."IRDFF.db"]
 size_bytes = 38006784

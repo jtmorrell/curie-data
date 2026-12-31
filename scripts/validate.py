@@ -167,7 +167,7 @@ def validate_iaea_monitors(con):
     # the isomer is about 600 mb there, the ground state about 100 mb
     cd = q(con, "SELECT product,cross_section FROM proton WHERE target='110CD' "
                 "AND outgoing='n' AND energy BETWEEN 11.9 AND 12.1")
-    check('110Cd(p,n) below 200 mb at 12 MeV is the ground state 110gIn',
+    check('110Cd(p,n) curve stored under the ground state 110gIn, below 200 mb at 12 MeV',
           bool(cd) and all(p == '110INg' and xs < 200 for p, xs in cd), str(cd[:3]))
 
     ver = q(con, 'SELECT library,generation,build_date FROM _version')

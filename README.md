@@ -58,7 +58,7 @@ assets and the sharded libraries carry hundreds of files each. The current gener
 | `v2.1` | `decay.db` re-published with the stamp `v2.1` + `SHA256SUMS` + `data_manifest.toml` |
 | `v2.2` | `decay.db` with coincident photons calculated from the level schemes, decay modes for 743 more excited states, repeated gamma rays and their conversion electrons stored once and 113 positron end points corrected + `SHA256SUMS` + `data_manifest.toml` |
 | `v2.3` | `ziegler.db` with the atomic mass of Mo, the densities of 16 elements and the compounds Air, Kapton, Polyester and SS_316 corrected + `SHA256SUMS` + `data_manifest.toml` |
-| `v2.4` | `iaea_monitors.db` with the 110Cd(p,n) curve stored under the ground state 110gIn, which it follows, and not under the isomer + `SHA256SUMS` + `data_manifest.toml` |
+| `v2.4` | `iaea_monitors.db` with the product of the 110Cd(p,n) curve corrected from the isomer 110mIn to the ground state 110gIn + `SHA256SUMS` + `data_manifest.toml` |
 | `v2-endf` | ENDF/B-VIII.1 per-target shards (`endf_<TABLE>.db`, one table each) |
 | `v2-tendl` | TENDL-2025 exclusive-channel shards |
 | `v2-tendl-n-rp` | TENDL-2025 neutron residual-product shards |
