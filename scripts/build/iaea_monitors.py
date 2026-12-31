@@ -50,6 +50,15 @@ FAMILIES = ['monitors', 'gamma', 'positron', 'therapeutic']  # priority order
 SOURCE_DEFECTS = {
     'rhgp2rh': 'keep-first',
 }
+
+# Files whose heading names the wrong state of the product, by stem.
+#   cdp10in: headed 110Cd(p,n)110mIn, but the curve is that of the 4.9 h ground
+#   state: it agrees with the 110gIn measurements of the authors in the IAEA
+#   figure (EXFOR natCd(p,x), divided by the abundance of 110Cd), and is a
+#   sixth of the measured isomer cross section at 12 MeV.
+RELABELLED = {
+    'cdp10in': '110INg',
+}
 INCIDENT = {'p': 'p', 'd': 'd', 'a': 'a', '3he': 'h', 'h': 'h',
             'n': 'n', 'g': 'g'}
 TABLE = {'p': 'proton', 'd': 'deuteron', 'h': 'helion', 'a': 'alpha'}
@@ -177,6 +186,8 @@ def collect():
             except ValueError as err:
                 skipped.append((family, stem, str(err)))
                 continue
+            if stem in RELABELLED:
+                key = key[:3] + (RELABELLED[stem],)
             if key[1] in ('n', 'g'):
                 skipped.append((family, stem, f'{key[1]}-induced: out of scope'))
                 continue
