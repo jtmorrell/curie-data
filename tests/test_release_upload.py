@@ -41,6 +41,11 @@ def _tag(base_url):
     return base_url.rstrip('/').rsplit('/', 1)[-1]
 
 
+# the tag of decay.db, which has a release of its own
+REVISION = _tag(json.loads(CURIE_REGISTRY.read_text())['revisions']['decay.db'][
+    'base_url']) if CURIE_REGISTRY.is_file() else None
+
+
 @pytest.fixture
 def layout(tmp_path, monkeypatch):
     return make_layout(tmp_path, monkeypatch)
@@ -169,17 +174,17 @@ def _gh(monkeypatch, tags=('v2', 'v2-endf')):
 
 
 def test_plan_of_the_revision_tag(layout, capsys):
-    release_upload.plan('v2.1')
+    release_upload.plan(REVISION)
     out = capsys.readouterr().out.split('\n')
-    assert out[0] == 'v2.1: 3 assets'
+    assert out[0] == f'{REVISION}: 3 assets'
     assert [s.strip() for s in out[1:] if s] == \
            ['decay.db', 'SHA256SUMS', 'data_manifest.toml']
-    _, plan = release_upload._plan(tag='v2.1', need_meta=False)
+    _, plan = release_upload._plan(tag=REVISION, need_meta=False)
     tmp, _ = layout
-    assert plan == [('v2.1', [tmp / 'build' / 'decay.db',
-                              tmp / 'build' / 'v2.1' / 'SHA256SUMS',
+    assert plan == [(REVISION, [tmp / 'build' / 'decay.db',
+                              tmp / 'build' / REVISION / 'SHA256SUMS',
                               tmp / 'data_manifest.toml'])]
-    assert not (tmp / 'build' / 'v2.1').exists()     # plan writes nothing
+    assert not (tmp / 'build' / REVISION).exists()     # plan writes nothing
 
 
 def test_generation_tag_plan_holds_no_revised_file(layout):
@@ -190,10 +195,10 @@ def test_generation_tag_plan_holds_no_revised_file(layout):
     assert 'decay.db' not in names
     assert names == sorted(f for f in reg['files'] if f != 'decay.db') + \
         ['SHA256SUMS', 'data_manifest.toml']
-    assert [p.name for p in tags['v2.1']] == \
+    assert [p.name for p in tags[REVISION]] == \
            ['decay.db', 'SHA256SUMS', 'data_manifest.toml']
     held = [t for t, paths in plan if 'decay.db' in [p.name for p in paths]]
-    assert held == ['v2.1']
+    assert held == [REVISION]
 
 
 def test_without_revisions_the_whole_generation_is_planned_and_uploaded(
@@ -237,13 +242,13 @@ def test_commands_off_the_revision_tag_exit_before_any_request(
     assert gh.calls == []
     assert (tmp / 'build' / 'SHA256SUMS').read_bytes() == sums
     assert (tmp / 'build' / 'uploaded_hashes.json').read_bytes() == ledger
-    assert not (tmp / 'build' / 'v2.1').exists()
+    assert not (tmp / 'build' / REVISION).exists()
 
 
 @pytest.mark.parametrize('command', ['upload', 'verify', 'publish'])
 @pytest.mark.parametrize('fnm,rtag', [('decay.db', 'v2'),
                                       ('decay.db', 'v2-endf'),
-                                      ('endf.db', 'v2.2')])
+                                      ('endf.db', 'v2.99')])
 def test_a_revision_on_a_published_tag_or_a_sharded_library_is_refused(
         layout, monkeypatch, command, fnm, rtag):
     """A revision whose base_url names the generation tag or a shard tag,
@@ -265,11 +270,11 @@ def test_a_revision_on_a_published_tag_or_a_sharded_library_is_refused(
 
 def test_a_revision_release_is_described_by_its_own_tag(layout, monkeypatch):
     gh = _gh(monkeypatch)
-    release_upload.upload('v2.1')
+    release_upload.upload(REVISION)
     body = next(json.loads(d)['body'] for m, u, d in gh.calls
                 if m == 'POST' and u.endswith('/releases'))
-    assert body.startswith('curie nuclear-data release v2.1: decay.db of '
-                           'generation v2, re-published with the stamp v2.1')
+    assert body.startswith(f'curie nuclear-data release {REVISION}: decay.db of '
+                           f'generation v2, re-published with the stamp {REVISION}')
 
 
 def test_upload_verify_publish_touch_only_the_revision_release(
@@ -278,40 +283,40 @@ def test_upload_verify_publish_touch_only_the_revision_release(
     sums = (tmp / 'build' / 'SHA256SUMS').read_bytes()
     ledger0 = json.loads((tmp / 'build' / 'uploaded_hashes.json').read_text())
     gh = _gh(monkeypatch)
-    release_upload.upload('v2.1')
-    rid = gh.id_of('v2.1')
+    release_upload.upload(REVISION)
+    rid = gh.id_of(REVISION)
     assert gh.releases[rid]['draft']
     assert set(gh.releases[rid]['assets']) == \
         {'decay.db', 'SHA256SUMS', 'data_manifest.toml'}
-    assert release_upload.verify('v2.1')
-    release_upload.publish('v2.1')
+    assert release_upload.verify(REVISION)
+    release_upload.publish(REVISION)
     assert not gh.releases[rid]['draft']
-    gh.only_on('v2.1')
+    gh.only_on(REVISION)
     for r in gh.releases.values():                   # v2 and v2-endf untouched
         if r['id'] != rid:
             assert r['assets'] == {} and not r['draft']
 
-    # SHA256SUMS of the revision tag: its one file, under build/v2.1/
-    rsums = (tmp / 'build' / 'v2.1' / 'SHA256SUMS').read_text()
+    # SHA256SUMS of the revision tag: its one file, under build/<tag>/
+    rsums = (tmp / 'build' / REVISION / 'SHA256SUMS').read_text()
     assert rsums == '{}  decay.db\n'.format(reg['files']['decay.db'])
     assert gh.releases[rid]['assets']['SHA256SUMS']['size'] == len(rsums)
     # the generation's SHA256SUMS is byte-identical
     assert (tmp / 'build' / 'SHA256SUMS').read_bytes() == sums
     # the ledger gains the revision tag and keeps every other entry
     ledger = json.loads((tmp / 'build' / 'uploaded_hashes.json').read_text())
-    assert {k: v for k, v in ledger.items() if k != 'v2.1'} == ledger0
-    assert ledger['v2.1']['decay.db'] == reg['files']['decay.db']
+    assert {k: v for k, v in ledger.items() if k != REVISION} == ledger0
+    assert ledger[REVISION]['decay.db'] == reg['files']['decay.db']
 
 
 def test_upload_onto_an_existing_revision_draft(layout, monkeypatch):
-    gh = _gh(monkeypatch, tags=('v2', 'v2-endf', 'v2.1'))
-    rid = gh.id_of('v2.1')
+    gh = _gh(monkeypatch, tags=('v2', 'v2-endf', REVISION))
+    rid = gh.id_of(REVISION)
     gh.releases[rid]['draft'] = True
     gh.releases[rid]['assets']['decay.db'] = {'id': 1, 'name': 'decay.db',
                                               'size': 3}
-    release_upload.upload('v2.1')
-    release_upload.publish('v2.1')
-    gh.only_on('v2.1')
+    release_upload.upload(REVISION)
+    release_upload.publish(REVISION)
+    gh.only_on(REVISION)
     assert not any(c[0] == 'POST' and c[1].endswith('/releases')
                    for c in gh.calls)
     assert gh.releases[rid]['assets']['decay.db']['size'] == len(
@@ -320,9 +325,9 @@ def test_upload_onto_an_existing_revision_draft(layout, monkeypatch):
 
 def test_verify_hashes_the_revised_file_only(layout, monkeypatch):
     tmp, _ = layout
-    gh = _gh(monkeypatch, tags=('v2', 'v2-endf', 'v2.1'))
-    (tmp / 'build' / 'v2.1').mkdir()
-    (tmp / 'build' / 'v2.1' / 'SHA256SUMS').write_text('x\n')
+    gh = _gh(monkeypatch, tags=('v2', 'v2-endf', REVISION))
+    (tmp / 'build' / REVISION).mkdir()
+    (tmp / 'build' / REVISION / 'SHA256SUMS').write_text('x\n')
     hashed = []
     real = release_upload._sha256
 
@@ -330,18 +335,18 @@ def test_verify_hashes_the_revised_file_only(layout, monkeypatch):
         hashed.append(p.name)
         return real(p)
     monkeypatch.setattr(release_upload, '_sha256', spy)
-    assert not release_upload.verify('v2.1')         # remote assets absent
+    assert not release_upload.verify(REVISION)         # remote assets absent
     assert hashed == ['decay.db']
-    gh.only_on('v2.1')
+    gh.only_on(REVISION)
 
 
 def test_verify_catches_a_revised_file_off_the_registry(layout, monkeypatch,
                                                         capsys):
     tmp, _ = layout
     _gh(monkeypatch)
-    release_upload.upload('v2.1')
+    release_upload.upload(REVISION)
     (tmp / 'build' / 'decay.db').write_bytes(b'another decay.db\n')
-    assert not release_upload.verify('v2.1')
+    assert not release_upload.verify(REVISION)
     assert '1 checked, 1 mismatched' in capsys.readouterr().out
 
 
@@ -354,17 +359,17 @@ def _decay_db(path, generation):
 
 
 def test_check_decay_stamp_follows_the_curie_registry(tmp_path):
-    assert validate.check_decay_stamp(_decay_db(tmp_path / 'a.db', 'v2.1'),
+    assert validate.check_decay_stamp(_decay_db(tmp_path / 'a.db', REVISION),
                                       CURIE_REGISTRY)
     assert not validate.check_decay_stamp(_decay_db(tmp_path / 'b.db', 'v2'),
                                           CURIE_REGISTRY)
     # the default registry is the sibling checkout's
-    assert validate.check_decay_stamp(_decay_db(tmp_path / 'c.db', 'v2.1'))
+    assert validate.check_decay_stamp(_decay_db(tmp_path / 'c.db', REVISION))
     # without a revision the top-level tag is expected
     reg = json.loads(CURIE_REGISTRY.read_text())
     del reg['revisions']
     regp = tmp_path / 'reg.json'
     regp.write_text(json.dumps(reg))
     assert validate.check_decay_stamp(_decay_db(tmp_path / 'd.db', 'v2'), regp)
-    assert not validate.check_decay_stamp(_decay_db(tmp_path / 'e.db', 'v2.1'),
+    assert not validate.check_decay_stamp(_decay_db(tmp_path / 'e.db', REVISION),
                                           regp)
