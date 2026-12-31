@@ -15,6 +15,9 @@ from isomeric import ENSDF
 # listings of one line that differ slightly: limits of the energy [keV] and of
 # the relative difference of the intensities
 SAME_KEV = 0.3
+# the same for listings with equal intensities: the energy can be that of the
+# level difference at each place
+EQUAL_KEV = 2.0
 SAME_INTENSITY = 0.1
 
 Listing = namedtuple('Listing', 'e i u places first')
@@ -48,25 +51,32 @@ def load_flags():
                           z.read(n).decode('latin-1').split('\n') + [''])
 
 
+def marks(flags, e):
+    return {f for x, f in flags if abs(x - e) < 0.02}
+
+
+def mean(x):
+    # without rounding for equal values
+    return x[0] if min(x) == max(x) else round(sum(x) / len(x), 10)
+
+
 def gamma_listings(lines, flags=()):
     """A Listing for each (energy, intensity, uncertainty) of `lines`, the
     placed gamma rays of one decay: the values of the line, the number of
     places that share its intensity, and whether this is its first listing.
 
     Two listings are one line if both are marked '&' in `flags`, the entry of
-    the nuclide in load_flags(), and their values differ little. If the values
-    are equal, they are one line unless ENSDF has the line without a mark or
-    with '@'."""
-    def marks(e):
-        return {f for x, f in flags if abs(x - e) < 0.02}
-
+    the nuclide in load_flags(), and their values differ little; the line
+    takes the mean values. If energy and intensity are equal, they are one
+    line unless ENSDF has the line without a mark or with '@'."""
     def one(a, b):
-        (e1, i1, _), (e2, i2, _) = a, b
+        (e1, i1, u1), (e2, i2, u2) = a, b
         if e1 == e2 and i1 == i2:
-            m = marks(e1)
+            m = marks(flags, e1)
             return not m or bool(m & {'&', '*'})
-        return abs(i1 - i2) <= SAME_INTENSITY * max(i1, i2) \
-            and '&' in marks(e1) and '&' in marks(e2)
+        near = abs(i1 - i2) <= SAME_INTENSITY * max(i1, i2) \
+            if abs(e1 - e2) <= SAME_KEV + 1e-9 else (i1, u1) == (i2, u2)
+        return near and '&' in marks(flags, e1) and '&' in marks(flags, e2)
 
     lines = list(lines)
     out = [Listing(*x, 1, True) for x in lines]
@@ -78,7 +88,7 @@ def gamma_listings(lines, flags=()):
             continue
         group = [k]
         for j in order[n + 1:]:
-            if lines[j][0] - lines[k][0] > SAME_KEV + 1e-9:
+            if lines[j][0] - lines[k][0] > EQUAL_KEV:
                 break
             if j not in done and one(lines[k], lines[j]):
                 group.append(j)
@@ -86,12 +96,11 @@ def gamma_listings(lines, flags=()):
             continue
         done.update(group)
         first = min(group)
-        i = [lines[j][1] for j in group]
-        i = i[0] if min(i) == max(i) else sum(i) / len(i)
+        e, i = (mean([lines[j][c] for j in group]) for c in (0, 1))
         u = max((lines[j][2] for j in group if lines[j][2] is not None),
                 default=None)
         for j in group:
-            out[j] = Listing(lines[first][0], i, u, len(group), j == first)
+            out[j] = Listing(e, i, u, len(group), j == first)
     return out
 
 
@@ -136,8 +145,6 @@ def surplus_electrons(rows, lines, listings):
                 near = min((near[j:j + n] for j in range(len(near) - n + 1)),
                            key=lambda g: rows[g[-1]][2] / rows[g[0]][2])
             if len(near) > 1:
-                i = [rows[k][2] for k in near]
-                mean = i[0] if i[0] == i[-1] else sum(i) / len(i)
                 out.update({k: None for k in near})
-                out[min(near)] = mean
+                out[min(near)] = mean([rows[k][2] for k in near])
     return out

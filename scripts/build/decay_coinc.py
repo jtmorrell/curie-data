@@ -362,12 +362,13 @@ def read_scheme(g_rows, e_rows, bp_rows, b_k, daughter_levels=(), pace=(),
             continue
         seen.add((e, a, b))
         x = listings[id(r)]
-        ts.append(Transition(x.e, x.i, a, b,
+        ts.append(Transition(e, x.i, a, b,
                              fnum(r.get('conversion_coeff')) or 0.0, u=x.u))
         if x.places > 1:
             shared.setdefault((x.e, x.i), []).append(ts[-1])
+    places = {id(t): len(same) for same in shared.values() for t in same}
     for t in ts:
-        n = len(shared.get((t.e, t.i), [t]))
+        n = places.get(id(t), 1)
         t.i, t.u = t.i / n, None if t.u is None else t.u / n
     for lv, hl in half_lives.items():
         if hl is None:
@@ -390,6 +391,9 @@ def read_scheme(g_rows, e_rows, bp_rows, b_k, daughter_levels=(), pace=(),
             w = sum(t.i * (t.cc or 1e-9) for t in near)
             for t in near:                # one K line for equal energies
                 t.k += ik * (t.cc or 1e-9) / w
+    for (e, _), same in shared.items():   # the energy that is stored
+        for t in same:
+            t.e = e
     feed = {}
     levels = left | {t.b for t in ts} | set(exits) | set(exits.values())
     for r in bp_rows:

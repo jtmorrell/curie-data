@@ -99,7 +99,8 @@ rather than per-target tables, and the others are small.
 The full pipeline that produces a data generation lives here:
 
 - `scripts/fetch/` downloads the upstream evaluations (ENDF/B, TENDL, IAEA
-  LiveChart, ENSDF, IRDFF-II, IAEA monitors), pinned in `sources_manifest.toml`.
+  LiveChart, IRDFF-II, IAEA monitors), pinned in `sources_manifest.toml`. The
+  ENSDF archive is a single file: download it from the address given there.
 - `scripts/build/` builds each database from the fetched sources. The TENDL
   libraries carry a curated target set — naturally occurring or half-life of at
   least one year, ground states and isomeric targets alike — defined by

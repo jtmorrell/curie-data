@@ -221,11 +221,11 @@ def test_gamma_ray_listed_at_two_places():
     assert gg(s) == {(300.0, 200.0): pytest.approx(10.0)}
     assert gg(read_scheme(rows, [], [], None, flags=[(300.0, '@')])) == {
         (300.0, 200.0): pytest.approx(20.0)}
-    # listings that differ slightly take the energy that is stored
+    # listings that differ slightly take the values that are stored
     rows[1].update(energy='300.1', intensity='22')
     assert gg(read_scheme(rows, [], [], None,
                           flags=[(300.0, '&'), (300.1, '&')])) == {
-        (300.0, 200.0): pytest.approx(10.5)}
+        (300.05, 200.0): pytest.approx(10.5)}
     assert gg(read_scheme(rows, [], [], None)) == {
         (300.0, 200.0): pytest.approx(20.0)}
 

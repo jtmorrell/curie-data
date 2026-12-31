@@ -35,16 +35,26 @@ def test_equal_listings(marks, places):
 
 
 def test_slightly_different_listings():
-    lines = [(300.2, 21.0, None), (300.0, 20.0, 1.0), (301.0, 20.0, 1.0)]
+    lines = [(300.2, 21.0, None), (300.0, 20.0, 1.0), (301.0, 19.0, 1.0)]
     marked = [(e, '&') for e, _, _ in lines]
     got = gamma_listings(lines, marked)
-    assert got[0] == (300.2, 20.5, 1.0, 2, True)
-    assert got[1] == (300.2, 20.5, 1.0, 2, False)
-    assert got[2] == (301.0, 20.0, 1.0, 1, True)
+    assert got[0] == (300.1, 20.5, 1.0, 2, True)
+    assert got[1] == (300.1, 20.5, 1.0, 2, False)
+    assert got[2] == (301.0, 19.0, 1.0, 1, True)
     assert {x.places for x in gamma_listings(lines)} == {1}
     # too different to be one intensity
     lines[0] = (300.2, 25.0, None)
     assert {x.places for x in gamma_listings(lines, marked)} == {1}
+
+
+def test_equal_intensities_at_the_level_differences():
+    lines = [(569.0, 11.1, 0.6), (570.6, 11.1, 0.6)]
+    marked = [(e, '&') for e, _, _ in lines]
+    assert [x[:4] for x in gamma_listings(lines, marked)] == \
+        [(569.8, 11.1, 0.6, 2)] * 2
+    assert all(x.first for x in gamma_listings(lines, marked[:1]))
+    lines[1] = (570.6, 11.0, 0.6)
+    assert all(x.first for x in gamma_listings(lines, marked))
 
 
 def test_line_divided_over_three_places():
@@ -76,17 +86,19 @@ def test_build_stores_a_line_once(monkeypatch):
     """The stored tables and the feeding of an isomer count one line."""
     files = {'decay_rads_g.csv': [_g(300, 20, 400, 100, 0.5),
                                   _g(300, 20, 700, 400), _g(300, 20),
-                                  _g(250, 3)],
+                                  _g(250, 3), _g(180, 2, 180, 0),
+                                  _g(180, 2)],
              'decay_rads_e.csv': [dict(_g(212, 2), type='CE', shell='K')
                                   for _ in range(2)]}
     monkeypatch.setattr(decay, 'rad_rows',
                         lambda a, symbol, fname: files.get(fname, []))
-    monkeypatch.setattr(decay, 'load_flags', lambda: {'99ZR': [(300.0, '&')]})
+    monkeypatch.setattr(decay, 'load_flags', lambda: {
+        '99ZR': [(300.0, '&'), (180.0, '@')]})
     con = sqlite3.connect(':memory:')
     decay.build_radiation(con, [(99, 40, 'Zr', {'jp': ''})], {(99, 40): []},
                           {}, {})
     assert con.execute('SELECT energy, intensity FROM gammas').fetchall() == \
-        [(300.0, 20.0), (250.0, 3.0)]
+        [(300.0, 20.0), (180.0, 2.0), (250.0, 3.0), (180.0, 2.0)]
     assert con.execute('SELECT energy, intensity, notes FROM electrons'
                        ).fetchall() == [(212.0, 2.0, 'CE K')]
     states = [('g', 0.0, 0.0, '', '')]

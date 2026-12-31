@@ -46,7 +46,7 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).parent))
 from common import ARCHIVE_ROOT, BUILD_DIR, ELEMENTS, write_version
 from isomeric import isomer_shares, load_adopted, only_isomeric
-from repeated import gamma_listings, load_flags, surplus_electrons
+from repeated import gamma_listings, load_flags, marks, surplus_electrons
 
 LC = ARCHIVE_ROOT / 'livechart'
 NUBASE = ARCHIVE_ROOT / 'ame2020' / 'nubase_4.mas20.txt'
@@ -944,8 +944,9 @@ def build_radiation(con, identities, iso_rows, norms, pace_g):
             if not _accept_intensity(i, 'gammas', base, e_g):
                 continue
             # ENSDF has some lines twice, with a level and without
-            if line_of(row) in listed.get(
-                    (st, row.get('decay', '').strip()), ()):
+            if '@' not in marks(flags, e_g) and any(
+                    x[:2] == (e_g, i) for x in listed.get(
+                        (st, row.get('decay', '').strip()), ())):
                 report['unplaced_copies'] = \
                     report.get('unplaced_copies', 0) + 1
                 continue
