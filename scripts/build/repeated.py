@@ -60,24 +60,28 @@ def mean(x):
     return x[0] if min(x) == max(x) else round(sum(x) / len(x), 10)
 
 
+def same_line(a, b, flags, unplaced=False):
+    """True if two listings (energy, intensity, uncertainty) are one line:
+    both are marked '&' in `flags`, the entry of the nuclide in load_flags(),
+    and their values differ little. If energy and intensity are equal, they
+    are one line unless ENSDF has the line with '@' or, for two places,
+    without a mark. `unplaced`: one of them has no level."""
+    (e1, i1, u1), (e2, i2, u2) = a, b
+    if e1 == e2 and i1 == i2:
+        m = marks(flags, e1)
+        return not m or bool(m & {'&', '*'}) or unplaced and '@' not in m
+    if abs(e1 - e2) <= SAME_KEV + 1e-9:
+        near = abs(i1 - i2) <= SAME_INTENSITY * max(i1, i2)
+    else:
+        near = abs(e1 - e2) <= EQUAL_KEV and (i1, u1) == (i2, u2)
+    return near and '&' in marks(flags, e1) and '&' in marks(flags, e2)
+
+
 def gamma_listings(lines, flags=()):
     """A Listing for each (energy, intensity, uncertainty) of `lines`, the
     placed gamma rays of one decay: the values of the line, the number of
     places that share its intensity, and whether this is its first listing.
-
-    Two listings are one line if both are marked '&' in `flags`, the entry of
-    the nuclide in load_flags(), and their values differ little; the line
-    takes the mean values. If energy and intensity are equal, they are one
-    line unless ENSDF has the line without a mark or with '@'."""
-    def one(a, b):
-        (e1, i1, u1), (e2, i2, u2) = a, b
-        if e1 == e2 and i1 == i2:
-            m = marks(flags, e1)
-            return not m or bool(m & {'&', '*'})
-        near = abs(i1 - i2) <= SAME_INTENSITY * max(i1, i2) \
-            if abs(e1 - e2) <= SAME_KEV + 1e-9 else (i1, u1) == (i2, u2)
-        return near and '&' in marks(flags, e1) and '&' in marks(flags, e2)
-
+    Listings that are one according to same_line() take the mean values."""
     lines = list(lines)
     out = [Listing(*x, 1, True) for x in lines]
     order = sorted((k for k, (e, i, _) in enumerate(lines)
@@ -90,7 +94,7 @@ def gamma_listings(lines, flags=()):
         for j in order[n + 1:]:
             if lines[j][0] - lines[k][0] > EQUAL_KEV:
                 break
-            if j not in done and one(lines[k], lines[j]):
+            if j not in done and same_line(lines[k], lines[j], flags):
                 group.append(j)
         if len(group) < 2:
             continue

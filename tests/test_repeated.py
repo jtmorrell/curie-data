@@ -11,7 +11,8 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'scripts' / 'build'))
 import decay
-from repeated import binding, gamma_listings, read_flags, surplus_electrons
+from repeated import (binding, gamma_listings, read_flags, same_line,
+                      surplus_electrons)
 
 
 def rec(energy, flag=' '):
@@ -55,6 +56,17 @@ def test_equal_intensities_at_the_level_differences():
     assert all(x.first for x in gamma_listings(lines, marked[:1]))
     lines[1] = (570.6, 11.0, 0.6)
     assert all(x.first for x in gamma_listings(lines, marked))
+
+
+def test_copy_without_a_level():
+    a, b = (300.0, 20.0, 1.0), (300.0, 20.0, 2.0)
+    for mark, copy, two_places in ((' ', True, False), ('@', False, False),
+                                   ('&', True, True)):
+        assert same_line(a, b, [(300.0, mark)], unplaced=True) is copy
+        assert same_line(a, b, [(300.0, mark)]) is two_places
+    b = (301.0, 20.0, 1.0)
+    assert same_line(a, b, [(300.0, '&'), (301.0, '&')], unplaced=True)
+    assert not same_line(a, b, [], unplaced=True)
 
 
 def test_line_divided_over_three_places():
