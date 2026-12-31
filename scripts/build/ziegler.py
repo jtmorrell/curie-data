@@ -15,7 +15,7 @@ References:
 - Air: the same NIST tables, Table 2, dry air near sea level
 - Kapton: NIST STAR, Kapton polyimide film (C22H10N2O5)
 - Polyester: NIST Table 2, polyethylene terephthalate (C10H8O4)
-- SS_316: carbon at its limit for type 316, 0.08 % by weight
+- SS_316: carbon at 0.079 % by weight; the limit of type 316 is 0.08 %
 """
 import argparse
 import os
@@ -44,7 +44,7 @@ COMPOUNDS = {  # density in g/cm3, relative numbers of atoms
     'Air': (1.205e-3, 'C:0.00015,N:0.784423,O:0.210756,Ar:0.004671'),
     'Kapton': (1.42, 'H:10.0,C:22.0,N:2.0,O:5.0'),
     'Polyester': (1.38, 'C:10.0,H:8.0,O:4.0'),
-    'SS_316': (7.93, 'Fe:1.2,Cr:0.346,Ni:0.17,Mo:0.031,Mn:0.018,C:0.0066')}
+    'SS_316': (7.93, 'Fe:1.2,Cr:0.346,Ni:0.17,Mo:0.031,Mn:0.018,C:0.0065')}
 
 
 def _set(con, sql, values):
