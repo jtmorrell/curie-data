@@ -193,7 +193,7 @@ def test_generation_tag_plan_holds_no_revised_file(layout):
     tags = dict(plan)
     names = [p.name for p in tags['v2']]
     assert 'decay.db' not in names
-    assert names == sorted(f for f in reg['files'] if f != 'decay.db') + \
+    assert names == sorted(set(reg['files']) - set(reg['revisions'])) + \
         ['SHA256SUMS', 'data_manifest.toml']
     assert [p.name for p in tags[REVISION]] == \
            ['decay.db', 'SHA256SUMS', 'data_manifest.toml']

@@ -21,7 +21,7 @@ downloads), the current data generation's databases are:
 | [`tendl_a_rp.db`](https://github.com/jtmorrell/curie-data/releases/download/v2/tendl_a_rp.db) | TENDL-2025 alpha residual-product cross sections | 32 MB |
 | [`IRDFF.db`](https://github.com/jtmorrell/curie-data/releases/download/v2/IRDFF.db) | IRDFF-II neutron dosimetry cross sections | 38 MB |
 | [`iaea_monitors.db`](https://github.com/jtmorrell/curie-data/releases/download/v2/iaea_monitors.db) | IAEA charged-particle monitor reactions (2025) | 10 MB |
-| [`ziegler.db`](https://github.com/jtmorrell/curie-data/releases/download/v2/ziegler.db) | Stopping powers and atomic data | 0.2 MB |
+| [`ziegler.db`](https://github.com/jtmorrell/curie-data/releases/download/v2.3/ziegler.db) | Stopping powers and atomic data | 0.2 MB |
 
 Place the files you need in curie's data directory — `%LOCALAPPDATA%\curie` on
 Windows (almost always `C:\Users\<username>\AppData\Local\curie`),
