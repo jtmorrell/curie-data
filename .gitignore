@@ -7,6 +7,7 @@ __pycache__/
 # never committed to the repository #
 ######################################################################
 *.db
+*.db-journal
 shards/
 shards-v2/
 *.gz
@@ -17,4 +18,3 @@ shards-v2/
 # Local Claude Code working notes (do not commit upstream)
 CLAUDE.md
 .claude/
-build/*.db-journal
