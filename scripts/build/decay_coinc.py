@@ -63,7 +63,8 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent))
 from common import BUILD_DIR
 from decay import (_rad_label, fnum, level_token, load_nubase, match_state,
-                   rad_rows, read_levels, state_universe, states_of)
+                   rad_rows, read_levels, state_universe, states_of,
+                   times_placed)
 
 THRESHOLD_PCT = 1e-4
 # A level slower than ~1 us breaks the prompt coincidence. The 1 us value is a
@@ -324,10 +325,12 @@ def missing_end(e, a, pace):
     return None
 
 
-def read_scheme(g_rows, e_rows, bp_rows, b_k, daughter_levels=(), pace=()):
+def read_scheme(g_rows, e_rows, bp_rows, b_k, daughter_levels=(), pace=(),
+                base=''):
     """The Scheme of one (state, decay) from its LiveChart rows, completed
     from the level list of the daughter (half-lives) and the paceENSDF rows
-    of the decay (end levels)."""
+    of the decay (end levels). The intensity of a gamma ray of `base` listed
+    at several places is shared equally between them."""
     ts, half_lives, seen, blank = [], {}, set(), {}
     starts = {level_key(r.get('start_level_energy')) for r in g_rows} - {None}
     starts.add(('', 0.0))
@@ -357,6 +360,10 @@ def read_scheme(g_rows, e_rows, bp_rows, b_k, daughter_levels=(), pace=()):
         ts.append(Transition(e, i, a, b,
                              fnum(r.get('conversion_coeff')) or 0.0,
                              u=fnum(r.get('unc_i'))))
+    places = times_placed(base, [(t.e, t.i) for t in ts])
+    for t in ts:
+        n = places.get((t.e, t.i), 1)
+        t.i, t.u = t.i / n, None if t.u is None else t.u / n
     for lv, hl in half_lives.items():
         if hl is None:
             half_lives[lv] = level_half_life(lv, daughter_levels)
@@ -514,7 +521,8 @@ def main():
                 if pace:
                     g = pace
                     co_report['levels_from_pace'] += 1
-            scheme = read_scheme(g, e, bp, atom and atom[1], daughter, pace)
+            scheme = read_scheme(g, e, bp, atom and atom[1], daughter, pace,
+                                 base)
             if not scheme.t:
                 continue
             co_report['schemes'] += 1

@@ -45,6 +45,7 @@ NUBASE = ARCHIVE_ROOT / 'ame2020' / 'nubase_4.mas20.txt'
 V1_DIR = Path(os.environ.get('CURIE_V1_DIR', Path.home() / '.local/share/curie'))
 ISOMER_FLOOR_S = 1e-7          # 100 ns (NUBASE's own convention)
 AMU_KEV = 931494.10242         # keV per u
+TWO_ME_KEV = 1022.0
 # The stamp this build writes to _version.generation. It runs ahead of the
 # other libraries' generation when decay.db alone is re-published under a
 # release tag of its own, whose name is this stamp.
@@ -148,6 +149,47 @@ def read_levels(a, symbol):
                         'modes': [(row[k].strip(), fnum(row[k + 1]))
                                   for k in (16, 19, 22) if row[k].strip()]})
         return out
+
+
+with open(Path(__file__).parent / 'separate_gammas.txt') as _f:
+    SEPARATE_GAMMAS = {(iso, float(e)) for iso, e in
+                       (ln.split() for ln in _f if not ln.startswith('#'))}
+
+
+def times_placed(base, lines):
+    """{(energy, intensity): n} of the gamma rays among `lines` that stand n
+    times in one decay with one intensity. The source lists a gamma ray that
+    fits two places of the level scheme at both, each with the intensity of
+    the whole line, except those in SEPARATE_GAMMAS."""
+    n = Counter((e, i) for e, i in lines if e is not None and i
+                and (base, e) not in SEPARATE_GAMMAS)
+    return {k: v for k, v in n.items() if v > 1}
+
+
+def first_listing(repeated, e, i):
+    """False for the second and later listings of a gamma ray in
+    `repeated`, the result of times_placed, which this changes."""
+    n = repeated.get((e, i))
+    if n is None:
+        return True
+    repeated[(e, i)] = 0
+    if n == 0:
+        report['repeated_gammas'] = report.get('repeated_gammas', 0) + 1
+    return n > 0
+
+
+def positron_endpoint(mean, e_ec, q):
+    """End point of a positron branch [keV] from its electron-capture energy
+    `e_ec` less twice the electron mass. For some branches the source gives
+    the end point itself in that field, or an energy far off. It shows in the
+    mean energy, which is 0.3 to 0.6 of the end point: then the one from `q`,
+    the decay energy to the level, is taken if it fits."""
+    def fits(end):
+        return end is not None and end > 0 and 0.3 < mean / end < 0.6
+    end = e_ec - TWO_ME_KEV if e_ec is not None else None
+    if mean and q is not None and not fits(end) and fits(q - TWO_ME_KEV):
+        return round(q - TWO_ME_KEV, 3)
+    return end
 
 
 def rad_rows(a, symbol, fname):
@@ -697,7 +739,10 @@ def build_radiation(con, identities, iso_rows, norms, pace_g):
                 continue
             mult, rel, gl = rec
             n_ins = 0
+            left = times_placed(base, [(x[0], x[2]) for x in gl])
             for e_g, _, ri, dri in gl:
+                if not first_listing(left, e_g, ri):
+                    continue
                 if not _accept_intensity(ri * mult, 'gammas', base, e_g):
                     continue
                 g_rows.append((base, st[1], st[0], e_g, ri * mult,
@@ -706,6 +751,16 @@ def build_radiation(con, identities, iso_rows, norms, pace_g):
             recovered.add((st, lab))
             report.setdefault('blank_dataset_recovered', []).append(
                 (base, st[0], lab, n_ins))
+
+        lines = {}
+        for row in g_file:
+            if row.get('start_level_energy', '').strip() \
+                    or row.get('end_level_energy', '').strip():
+                lines.setdefault(
+                    (match_state(row, states), row.get('decay', '').strip()),
+                    []).append((fnum(row.get('energy')),
+                                fnum(row.get('intensity'))))
+        repeated = {k: times_placed(base, v) for k, v in lines.items()}
 
         for row in g_file:
             placed = (row.get('start_level_energy', '').strip()
@@ -738,6 +793,9 @@ def build_radiation(con, identities, iso_rows, norms, pace_g):
             if spec and (st, spec['label']) in recovered:
                 continue
             if not _accept_intensity(i, 'gammas', base, e_g):
+                continue
+            if not first_listing(
+                    repeated[(st, row.get('decay', '').strip())], e_g, i):
                 continue
             lab = _rad_label(row.get('decay', '').strip())
             g_rows.append(_gamma_row(base, st, e_g, i,
@@ -877,10 +935,13 @@ def build_radiation(con, identities, iso_rows, norms, pace_g):
                                      fnum(row.get('mean_energy'))):
                 continue
             lab = _rad_label(row.get('decay', '').strip())
-            e_ec = fnum(row.get('energy_ec'))
-            # the bp file serves no max_energy; the endpoint is the
-            # transition Q_EC minus twice the electron mass
-            endpoint = e_ec - 1022.0 if e_ec is not None else None
+            level = level_token(row.get('daughter_level_energy'))
+            q = fnum(row.get('q'))
+            # the bp file serves no max_energy
+            endpoint = positron_endpoint(
+                fnum(row.get('mean_energy')), fnum(row.get('energy_ec')),
+                None if q is None or level[0] is None or level[1]
+                else q + st[1] * 1000.0 - level[0])
             bp_rows.append((base, st[1], st[0], fnum(row.get('mean_energy')),
                             i, fnum(row.get('unc_ib')), endpoint, lab))
             tot, var = bp_tot.get((st, lab), (0.0, 0.0))
@@ -1260,6 +1321,8 @@ def main():
     if report['unmapped_rad_decay']:
         print(f'  radiation rows with unmapped decay strings (label kept '
               f'verbatim): {report["unmapped_rad_decay"]}')
+    print(f'  repeated listings of one gamma ray left out: '
+          f'{report.get("repeated_gammas", 0)}')
     print(f'  unplaced gammas kept: {report.get("unplaced_gammas_kept", 0)}; '
           f'511 keV rows synthesized (no file row): '
           f'{report.get("annihil_synthesized", 0)}')

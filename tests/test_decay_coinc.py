@@ -12,6 +12,7 @@ from pathlib import Path
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'scripts' / 'build'))
+from decay import first_listing, positron_endpoint, times_placed
 from decay_coinc import (ISOMER_HALFLIFE_CUT_S, Scheme, Transition, k_capture,
                          limited, read_scheme, same_level, state_pairs)
 
@@ -206,6 +207,37 @@ def test_missing_end_level():
     # but not one that does not fit the energy of the gamma ray
     p = gg(read_scheme(rows, [], [], None, pace=[_row(200.01, 39, 300.1, 10)]))
     assert p == {(400.0, 200.0): 40.0, (400.0, 300.0): 10.0}
+
+
+def test_gamma_ray_listed_at_two_places():
+    """300 keV fits two places and has its whole intensity, 20, at both: it
+    is shared, and its pairs add up to one line. A line of the list of
+    separate gamma rays keeps the intensity of each place."""
+    rows = [_row(300, 20, 500, 200), _row(300, 20, 300, 0),
+            _row(200, 60, 200, 0)]
+    s = read_scheme(rows, [], [], None)
+    assert sorted((t.e, t.i) for t in s.t) == [(200.0, 60.0), (300.0, 10.0),
+                                               (300.0, 10.0)]
+    assert gg(s) == {(300.0, 200.0): pytest.approx(10.0)}
+    rows[1]['intensity'] = '19'           # intensities of their own
+    assert gg(read_scheme(rows, [], [], None)) == {
+        (300.0, 200.0): pytest.approx(20.0)}
+    lines = [(562.4, 35.0), (562.4, 35.0), (300.0, 20.0), (300.0, 20.0)]
+    assert times_placed('194IR', lines) == {(300.0, 20.0): 2}
+    n = times_placed('60CO', lines)
+    assert [first_listing(n, *x) for x in lines] == [True, False, True, False]
+
+
+def test_positron_endpoint():
+    # 22Na: capture energy 1567.8 keV
+    assert positron_endpoint(215.6, 1567.8, 1568.0) == pytest.approx(545.8)
+    # 84Rb: the field holds the end point itself, or an energy too low
+    assert positron_endpoint(758.5, 1657.8, 2680.4) == pytest.approx(1658.4)
+    assert positron_endpoint(340.5, 781.5, 1798.785) == pytest.approx(776.785)
+    # a mean energy that fits neither, or none, leaves the listed one
+    assert positron_endpoint(147.0, 1104.0, 1101.5) == pytest.approx(82.0)
+    assert positron_endpoint(None, 1104.0, 3000.0) == pytest.approx(82.0)
+    assert positron_endpoint(100.0, None, None) is None
 
 
 if __name__ == '__main__':
