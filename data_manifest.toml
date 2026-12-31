@@ -7,7 +7,8 @@
 # release tag v2.2 with the generation stamp v2.2 (its "tag" key below); the tags
 # v2 and v2.1 keep the earlier copies. ziegler.db was corrected on 2026-12-31
 # (scripts/build/ziegler.py) and is published on the release tag v2.3 with that
-# stamp. Every other file is that of the v2 tag.
+# stamp. iaea_monitors.db was rebuilt on 2026-12-31 and is published on the
+# release tag v2.4 with that stamp. Every other file is that of the v2 tag.
 
 [meta]
 curie_version = "0.3.0"
@@ -29,8 +30,9 @@ source = "ENDF/B-VIII.1 neutron sublibrary, NJOY2016 RECONR (tolerance 0.005) + 
 
 [db."iaea_monitors.db"]
 size_bytes = 10309632
-sha256 = "b96c76a47c2433fba66d71f49146943e22de5588c6b5d3f0e6c5f32dcc24e29d"
-source = "IAEA Monitor Reactions 2025 + medical production sets"
+sha256 = "4856de19b9814757be4473a3c1d4a93564111346aefbf8d6ae83bc060c946543"
+tag = "v2.4"
+source = "IAEA Monitor Reactions 2025 + medical production sets, with the 110Cd(p,n) curve stored under the ground state 110gIn, which it follows"
 
 [db."IRDFF.db"]
 size_bytes = 38006784
